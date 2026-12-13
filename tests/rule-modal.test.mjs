@@ -23,11 +23,11 @@ function setVal(dom, el, v) {
   el.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 }
 
-test('+ Правило в ipBlock-зоне: пресет типа и создание правила', () => {
+test('+ Rule в ipBlock-зоне: пресет типа и создание правила', () => {
   const { dom, d, NPE } = setup();
   click(dom, d.querySelector('.add-rule-btn[data-dir="egress"][data-zone="outside"]'));
   assert.ok(d.querySelector('#modal-rule').classList.contains('open'));
-  assert.equal(d.querySelector('#modal-rule .modal-title').textContent, 'Правило: Egress');
+  assert.equal(d.querySelector('#modal-rule .modal-title').textContent, 'Rule: Egress');
   assert.equal(d.querySelector('#modal-rule .peer-type').value, 'ipBlock');
   setVal(dom, d.querySelector('#modal-rule .peer-ipblock-cidr'), '192.0.2.0/24');
   const portsAll = d.querySelector('#modal-rule .ports-all');
@@ -83,7 +83,7 @@ test('редактирование существующего правила ч�
   setVal(dom, podKey.nextElementSibling, 'core-dns');
   click(dom, d.querySelector('#modal-rule .btn-apply'));
   assert.equal(NPE.getState().spec.egress[0].to[0].podSelector.matchLabels['k8s-app'], 'core-dns');
-  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .chip-label').textContent, 'в NS kube-system поды k8s-app=core-dns');
+  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .chip-label').textContent, 'in NS kube-system pods k8s-app=core-dns');
   dom.window.close();
 });
 

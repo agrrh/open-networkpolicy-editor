@@ -13,16 +13,16 @@ function seedRich({ d, NPE }) {
   NPE.setState(NPE.normalizePolicy(RICH_RAW).policy);
 }
 
-test('дефолтная политика: 6 зон, баннеры «Разрешён весь трафик», без чипов', () => {
+test('дефолтная политика: 6 зон, баннеры «All traffic allowed», без чипов', () => {
   const { dom, d } = setup();
   const cards = d.querySelectorAll('.slice-card');
   assert.equal(cards.length, 6);
-  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="outside"] h3').textContent, 'Вне кластера');
-  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] h3').textContent, 'В том же Namespace');
-  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] h3').textContent, 'Внутри кластера');
+  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="outside"] h3').textContent, 'Outside the cluster');
+  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] h3').textContent, 'In the same Namespace');
+  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] h3').textContent, 'Inside the cluster');
   assert.equal(d.querySelectorAll('.chip').length, 0);
-  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'Разрешён весь трафик');
-  assert.equal(d.querySelector('.col-banner[data-dir="egress"]').textContent, 'Разрешён весь трафик');
+  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'All traffic allowed');
+  assert.equal(d.querySelector('.col-banner[data-dir="egress"]').textContent, 'All traffic allowed');
   assert.equal(d.querySelector('#pod-name').textContent, 'untitled-policy');
   assert.equal(d.querySelector('#ptype-ingress').checked, false);
   assert.equal(d.querySelector('#ptype-egress').checked, false);
@@ -35,7 +35,7 @@ test('богатая политика: чипы по зонам', () => {
   const ingChips = d.querySelectorAll('.slice-card[data-dir="ingress"] .chip');
   assert.equal(ingChips.length, 2);
   assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-label').textContent, 'role=frontend');
-  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .chip-label').textContent, 'в NS kube-system поды k8s-app=kube-dns');
+  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .chip-label').textContent, 'in NS kube-system pods k8s-app=kube-dns');
   assert.equal(d.querySelector('#pod-name').textContent, 'allow-web-and-dns');
   assert.equal(d.querySelector('#ptype-ingress').checked, true);
   dom.window.close();
@@ -67,7 +67,7 @@ test('снятие policyTypes: баннер + пометка, правила о
   cb.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.equal(NPE.getState().spec.ingress.length, 2);
   assert.ok(!NPE.getState().spec.policyTypes.includes('Ingress'));
-  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'Разрешён весь трафик');
+  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'All traffic allowed');
   assert.match(d.querySelector('.hidden-rules-note[data-dir="ingress"]').textContent, /\(2\)/);
   cb.checked = true;
   cb.dispatchEvent(new window.Event('change', { bubbles: true }));
@@ -78,7 +78,7 @@ test('снятие policyTypes: баннер + пометка, правила о
 test('deny-all и allow-all баннеры', () => {
   const { dom, d, NPE } = setup();
   NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { policyTypes: ['Ingress'], ingress: [] } }).policy);
-  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'Весь трафик запрещён');
+  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'All traffic denied');
   assert.ok(d.querySelector('.hidden-rules-note[data-dir="ingress"]').hidden);
   dom.window.close();
 });
@@ -91,6 +91,6 @@ test('удаление последнего peer-item оставляет пра�
   const rule = NPE.getState().spec.ingress[0];
   assert.ok(!('from' in rule));
   assert.ok(rule.ports);
-  assert.equal(d.querySelector('.any-banner[data-dir="ingress"]').textContent, 'Весь трафик');
+  assert.equal(d.querySelector('.any-banner[data-dir="ingress"]').textContent, 'All traffic');
   dom.window.close();
 });

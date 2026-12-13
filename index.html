@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Редактор NetworkPolicy</title>
+<title>NetworkPolicy Editor</title>
 <style>
 /* Структурная раскладка (финальная косметика — Task 9) */
 body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: #f4f4f4; color: #161616; }
@@ -106,18 +106,18 @@ path.arrow-deny { stroke: #da1e28; stroke-width: 2; fill: none; stroke-dasharray
 <body>
 <div id="app">
   <div id="viz"></div>
-  <div id="panel-resizer" role="separator" aria-orientation="horizontal" aria-label="Изменить размер панели YAML"></div>
+  <div id="panel-resizer" role="separator" aria-orientation="horizontal" aria-label="Resize YAML panel"></div>
   <div id="yaml-panel">
     <div class="yaml-panel-title">YAML</div>
     <div id="yaml-editor">
       <div id="yaml-gutter" aria-hidden="true"><div id="yaml-gutter-inner"></div></div>
       <div id="yaml-code">
         <pre id="yaml-highlight" aria-hidden="true"><code id="yaml-code-inner" class="language-yaml"></code></pre>
-        <textarea id="yaml-text" spellcheck="false" wrap="off" aria-label="YAML политики"></textarea>
+        <textarea id="yaml-text" spellcheck="false" wrap="off" aria-label="Policy YAML"></textarea>
       </div>
     </div>
     <div id="yaml-error" class="yaml-error" hidden></div>
-    <div id="yaml-errors" class="yaml-errors" hidden aria-label="Ошибки схемы NetworkPolicy"></div>
+    <div id="yaml-errors" class="yaml-errors" hidden aria-label="NetworkPolicy schema errors"></div>
   </div>
 </div>
 <script>
@@ -551,29 +551,29 @@ function renderSelector(sel) {
 
 function chipLabel(peer, policyNs) {
   const zone = classifyPeer(peer);
-  if (zone === 'any') return 'Любой трафик';
+  if (zone === 'any') return 'Any traffic';
   if (zone === 'ipBlock') {
     const ib = isPlainObject(peer.ipBlock) ? peer.ipBlock : {};
     let s = typeof ib.cidr === 'string' ? ib.cidr : '';
-    if (Array.isArray(ib.except) && ib.except.length) s += ` (кроме ${ib.except.join(', ')})`;
+    if (Array.isArray(ib.except) && ib.except.length) s += ` (except ${ib.except.join(', ')})`;
     return s;
   }
   if (zone === 'sameNs') {
     const r = renderSelector(peer.podSelector);
-    return r || `все поды namespace ${policyNs || '(без namespace)'}`;
+    return r || `all pods in namespace ${policyNs || '(no namespace)'}`;
   }
   // cluster
   const nsSel = isPlainObject(peer.namespaceSelector) ? peer.namespaceSelector : {};
   const nsName = isPlainObject(nsSel.matchLabels) ? nsSel.matchLabels[NS_NAME_LABEL] : undefined;
   let nsPart;
   if (typeof nsName === 'string' && nsName.length) {
-    nsPart = `в NS ${nsName}`;
+    nsPart = `in NS ${nsName}`;
   } else {
     const r = renderSelector(nsSel);
-    nsPart = r ? `в NS ${r}` : 'весь кластер';
+    nsPart = r ? `in NS ${r}` : 'whole cluster';
   }
   const podR = peer.podSelector !== undefined ? renderSelector(peer.podSelector) : '';
-  return podR ? `${nsPart} поды ${podR}` : nsPart;
+  return podR ? `${nsPart} pods ${podR}` : nsPart;
 }
 
 function columnModel(state, dir) {
@@ -593,7 +593,7 @@ function columnModel(state, dir) {
     if (!isPlainObject(rule)) return;
     const items = Array.isArray(rule[peerKey]) ? rule[peerKey] : [];
     if (items.length === 0) {
-      chips.push({ ruleIdx: i, itemIdx: -1, peer: undefined, zone: 'any', label: 'Любой трафик' });
+      chips.push({ ruleIdx: i, itemIdx: -1, peer: undefined, zone: 'any', label: 'Any traffic' });
     } else {
       items.forEach((peer, j) => {
         chips.push({ ruleIdx: i, itemIdx: j, peer, zone: classifyPeer(peer), label: chipLabel(peer, ns) });
@@ -617,16 +617,16 @@ function getState() {
 
 // ===== DOM-рендер схемы =====
 const ZONES = [
-  { zone: 'outside', match: 'ipBlock', title: 'Вне кластера' },
-  { zone: 'sameNs', title: 'В том же Namespace' },
-  { zone: 'cluster', title: 'Внутри кластера' },
+  { zone: 'outside', match: 'ipBlock', title: 'Outside the cluster' },
+  { zone: 'sameNs', title: 'In the same Namespace' },
+  { zone: 'cluster', title: 'Inside the cluster' },
 ];
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function podSelectorSummary() {
   const r = renderSelector(state.spec.podSelector);
-  return r || 'все поды';
+  return r || 'all pods';
 }
 
 function togglePolicyType(type, on) {
@@ -654,7 +654,7 @@ function buildChip(dir, chip) {
   editBtn.className = 'chip-edit';
   editBtn.type = 'button';
   editBtn.textContent = '✎';
-  editBtn.setAttribute('aria-label', 'Изменить правило');
+  editBtn.setAttribute('aria-label', 'Edit rule');
   editBtn.dataset.ruleIdx = String(chip.ruleIdx);
   editBtn.dataset.itemIdx = String(chip.itemIdx);
   editBtn.addEventListener('click', () => openRuleModal(dir, { ruleIdx: chip.ruleIdx, itemIdx: chip.itemIdx }));
@@ -662,7 +662,7 @@ function buildChip(dir, chip) {
   removeBtn.className = 'chip-remove';
   removeBtn.type = 'button';
   removeBtn.textContent = '✕';
-  removeBtn.setAttribute('aria-label', 'Убрать правило из зоны');
+  removeBtn.setAttribute('aria-label', 'Remove rule from zone');
   removeBtn.addEventListener('click', () => removeChipItem(dir, chip));
   chipEl.appendChild(editBtn);
   chipEl.appendChild(removeBtn);
@@ -696,15 +696,15 @@ function buildColumn(dir) {
   const anyBanner = document.createElement('div');
   anyBanner.className = 'any-banner';
   anyBanner.dataset.dir = dir;
-  anyBanner.textContent = 'Весь трафик';
+  anyBanner.textContent = 'All traffic';
   anyBanner.hidden = !model.chips.some(c => c.zone === 'any');
   col.appendChild(anyBanner);
 
   const banner = document.createElement('div');
   banner.className = 'col-banner';
   banner.dataset.dir = dir;
-  if (model.mode === 'unrestricted') banner.textContent = 'Разрешён весь трафик';
-  else if (model.denyAll) banner.textContent = 'Весь трафик запрещён';
+  if (model.mode === 'unrestricted') banner.textContent = 'All traffic allowed';
+  else if (model.denyAll) banner.textContent = 'All traffic denied';
   else banner.textContent = '';
   banner.classList.toggle('deny', !!model.denyAll);
   banner.hidden = !(model.mode === 'unrestricted' || model.denyAll);
@@ -713,7 +713,7 @@ function buildColumn(dir) {
   const note = document.createElement('div');
   note.className = 'hidden-rules-note';
   note.dataset.dir = dir;
-  note.textContent = `правила сохранены, но не применяются (${model.hiddenRulesCount})`;
+  note.textContent = `rules saved but not applied (${model.hiddenRulesCount})`;
   note.hidden = !(model.mode === 'unrestricted' && model.hiddenRulesCount > 0);
   col.appendChild(note);
 
@@ -737,7 +737,7 @@ function buildColumn(dir) {
     addBtn.type = 'button';
     addBtn.dataset.dir = dir;
     addBtn.dataset.zone = z.zone;
-    addBtn.textContent = '+ Правило';
+    addBtn.textContent = '+ Rule';
     addBtn.addEventListener('click', () => {
       const presetZone = z.zone === 'outside' ? 'ipBlock' : z.zone;
       openRuleModal(dir, { presetZone });
@@ -754,12 +754,12 @@ function buildPodCard() {
 
   const name = document.createElement('div');
   name.id = 'pod-name';
-  name.textContent = state.metadata.name || '(без имени)';
+  name.textContent = state.metadata.name || '(no name)';
   card.appendChild(name);
 
   const ns = document.createElement('div');
   ns.id = 'pod-ns';
-  ns.textContent = state.metadata.namespace || '(без namespace)';
+  ns.textContent = state.metadata.namespace || '(no namespace)';
   card.appendChild(ns);
 
   const selBtn = document.createElement('button');
@@ -937,7 +937,7 @@ function setState(policy) {
   if (r.ok) {
     state = r.policy;
   } else {
-    showBanner(`Политика не распознана: ${r.error}`);
+    showBanner(`Policy not recognized: ${r.error}`);
     state = createSamplePolicy();
   }
   render();
@@ -1155,7 +1155,7 @@ function buildLabelsEditor(container, labelsObj, onChange) {
     vi.type = 'text';
     vi.value = v;
     const del = makeButton('label-del', '✕', () => { row.remove(); collect(); });
-    del.setAttribute('aria-label', 'Удалить метку');
+    del.setAttribute('aria-label', 'Remove label');
     ki.addEventListener('input', collect);
     vi.addEventListener('input', collect);
     row.appendChild(ki);
@@ -1206,10 +1206,10 @@ function buildExprsEditor(container, exprsArr, onChange) {
     const vi = document.createElement('input');
     vi.className = 'expr-values';
     vi.type = 'text';
-    vi.placeholder = 'значения через запятую';
+    vi.placeholder = 'comma-separated values';
     vi.value = e && Array.isArray(e.values) ? e.values.join(',') : '';
     const del = makeButton('expr-del', '✕', () => { row.remove(); collect(); });
-    del.setAttribute('aria-label', 'Удалить выражение');
+    del.setAttribute('aria-label', 'Remove expression');
     ki.addEventListener('input', collect);
     vi.addEventListener('input', collect);
     op.addEventListener('change', collect);
@@ -1221,17 +1221,17 @@ function buildExprsEditor(container, exprsArr, onChange) {
   }
 
   for (const e of rows) container.appendChild(makeExprRow(e));
-  container.appendChild(makeButton('btn-add-expr', 'Добавить выражение', () => {
+  container.appendChild(makeButton('btn-add-expr', 'Add expression', () => {
     container.insertBefore(makeExprRow(null), container.querySelector('.btn-add-expr'));
   }));
 }
 
 // ===== модалка правила =====
 const PEER_TYPE_OPTIONS = [
-  ['sameNs', 'Поды в этом же Namespace'],
-  ['cluster', 'Поды в других Namespace'],
-  ['ipBlock', 'IP-блок'],
-  ['any', 'Любой трафик'],
+  ['sameNs', 'Pods in the same Namespace'],
+  ['cluster', 'Pods in other Namespaces'],
+  ['ipBlock', 'IP block'],
+  ['any', 'Any traffic'],
 ];
 
 function presetPeer(zone) {
@@ -1275,7 +1275,7 @@ function openRuleModal(dir, opts = {}) {
   const { ruleIdx, itemIdx, presetZone } = opts;
   const peerKey = dir === 'ingress' ? 'from' : 'to';
   const typeName = dir === 'ingress' ? 'Ingress' : 'Egress';
-  const peersTitle = dir === 'ingress' ? 'Источники' : 'Назначения';
+  const peersTitle = dir === 'ingress' ? 'Sources' : 'Destinations';
 
   let draft;
   if (ruleIdx != null && Array.isArray(state.spec[dir]) && isPlainObject(state.spec[dir][ruleIdx])) {
@@ -1295,7 +1295,7 @@ function openRuleModal(dir, opts = {}) {
 
   const title = document.createElement('div');
   title.className = 'modal-title';
-  title.textContent = `Правило: ${typeName}`;
+  title.textContent = `Rule: ${typeName}`;
   panel.appendChild(title);
 
   const errorsBox = document.createElement('div');
@@ -1338,7 +1338,7 @@ function openRuleModal(dir, opts = {}) {
       draft[peerKey].splice(i, 1);
       rebuildPeers();
     });
-    delBtn.setAttribute('aria-label', 'Удалить источник/назначение');
+    delBtn.setAttribute('aria-label', 'Remove source/destination');
     head.appendChild(delBtn);
     item.appendChild(head);
 
@@ -1374,7 +1374,7 @@ function openRuleModal(dir, opts = {}) {
       podCheck.className = 'peer-pod-check';
       podCheck.checked = hasPod;
       podCheckLabel.appendChild(podCheck);
-      podCheckLabel.appendChild(document.createTextNode(' конкретный podSelector'));
+      podCheckLabel.appendChild(document.createTextNode(' specific podSelector'));
       item.appendChild(podCheckLabel);
 
       const podLabels = document.createElement('div');
@@ -1411,7 +1411,7 @@ function openRuleModal(dir, opts = {}) {
       const cidr = document.createElement('input');
       cidr.className = 'peer-ipblock-cidr';
       cidr.type = 'text';
-      cidr.placeholder = 'CIDR, например 192.0.2.0/24';
+      cidr.placeholder = 'CIDR, e.g. 192.0.2.0/24';
       cidr.value = typeof peer.ipBlock.cidr === 'string' ? peer.ipBlock.cidr : '';
       cidr.addEventListener('input', () => { peer.ipBlock.cidr = cidr.value.trim(); });
       ib.appendChild(cidr);
@@ -1431,11 +1431,11 @@ function openRuleModal(dir, opts = {}) {
         row.className = 'peer-except-row';
         const inp = document.createElement('input');
         inp.type = 'text';
-        inp.placeholder = 'кроме CIDR';
+        inp.placeholder = 'except CIDR';
         inp.value = v || '';
         inp.addEventListener('input', collectExcept);
         const del = makeButton('except-del', '✕', () => { row.remove(); collectExcept(); });
-        del.setAttribute('aria-label', 'Удалить исключение');
+        del.setAttribute('aria-label', 'Remove exclusion');
         row.appendChild(inp);
         row.appendChild(del);
         return row;
@@ -1444,7 +1444,7 @@ function openRuleModal(dir, opts = {}) {
         exceptList.appendChild(makeExceptRow(c));
       }
       ib.appendChild(exceptList);
-      ib.appendChild(makeButton('btn-add-except', 'Добавить исключение', () => {
+      ib.appendChild(makeButton('btn-add-except', 'Add exclusion', () => {
         exceptList.appendChild(makeExceptRow(''));
       }));
       item.appendChild(ib);
@@ -1454,7 +1454,7 @@ function openRuleModal(dir, opts = {}) {
   }
 
   rebuildPeers();
-  panel.appendChild(makeButton('btn-add-peer', `Добавить ${dir === 'ingress' ? 'источник' : 'назначение'}`, () => {
+  panel.appendChild(makeButton('btn-add-peer', `Add ${dir === 'ingress' ? 'source' : 'destination'}`, () => {
     draft[peerKey].push(presetPeer('sameNs'));
     rebuildPeers();
   }));
@@ -1468,7 +1468,7 @@ function openRuleModal(dir, opts = {}) {
   allCheck.className = 'ports-all';
   allCheck.checked = portsAll;
   allLabel.appendChild(allCheck);
-  allLabel.appendChild(document.createTextNode(' Все порты'));
+  allLabel.appendChild(document.createTextNode(' All ports'));
   portsSection.appendChild(allLabel);
   const rowsBox = document.createElement('div');
   rowsBox.className = 'ports-rows';
@@ -1502,7 +1502,7 @@ function openRuleModal(dir, opts = {}) {
     row.className = 'port-row';
     const mode = document.createElement('select');
     mode.className = 'port-mode';
-    for (const [val, label] of [['num', 'Число'], ['name', 'Имя']]) {
+    for (const [val, label] of [['num', 'Number'], ['name', 'Name']]) {
       const opt = document.createElement('option');
       opt.value = val;
       opt.textContent = label;
@@ -1522,7 +1522,7 @@ function openRuleModal(dir, opts = {}) {
     const nameInp = document.createElement('input');
     nameInp.className = 'port-name';
     nameInp.type = 'text';
-    nameInp.placeholder = 'имя порта';
+    nameInp.placeholder = 'port name';
     nameInp.value = typeof p.port === 'string' ? p.port : '';
     nameInp.hidden = mode.value !== 'name';
 
@@ -1548,7 +1548,7 @@ function openRuleModal(dir, opts = {}) {
 
     const proto = document.createElement('select');
     proto.className = 'port-proto';
-    for (const [val, label] of [['', 'Не указан'], ['TCP', 'TCP'], ['UDP', 'UDP'], ['SCTP', 'SCTP']]) {
+    for (const [val, label] of [['', 'Not specified'], ['TCP', 'TCP'], ['UDP', 'UDP'], ['SCTP', 'SCTP']]) {
       const opt = document.createElement('option');
       opt.value = val;
       opt.textContent = label;
@@ -1561,7 +1561,7 @@ function openRuleModal(dir, opts = {}) {
       portsDraft.splice(i, 1);
       rebuildPortRows();
     });
-    del.setAttribute('aria-label', 'Удалить порт');
+    del.setAttribute('aria-label', 'Remove port');
 
     row.appendChild(mode);
     row.appendChild(numInp);
@@ -1576,7 +1576,7 @@ function openRuleModal(dir, opts = {}) {
     portsAll = allCheck.checked;
     rowsBox.hidden = portsAll;
   });
-  portsSection.appendChild(makeButton('btn-add-port', 'Добавить порт', () => {
+  portsSection.appendChild(makeButton('btn-add-port', 'Add port', () => {
     portsAll = false;
     allCheck.checked = false;
     rowsBox.hidden = false;
@@ -1590,14 +1590,14 @@ function openRuleModal(dir, opts = {}) {
   const footer = document.createElement('div');
   footer.className = 'modal-footer';
   if (ruleIdx != null) {
-    footer.appendChild(makeButton('btn-del-rule', 'Удалить правило', () => {
+    footer.appendChild(makeButton('btn-del-rule', 'Delete rule', () => {
       state.spec[dir].splice(ruleIdx, 1);
       setState(state);
       closeRuleModal();
     }));
   }
-  footer.appendChild(makeButton('btn-cancel', 'Отмена', closeRuleModal));
-  footer.appendChild(makeButton('btn-apply', 'Применить', () => {
+  footer.appendChild(makeButton('btn-cancel', 'Cancel', closeRuleModal));
+  footer.appendChild(makeButton('btn-apply', 'Apply', () => {
     const rule = {};
     const peers = draft[peerKey];
     if (peers.length) {
@@ -1624,7 +1624,7 @@ function openRuleModal(dir, opts = {}) {
         .map(p => { const q = { ...p }; if (q.port === '' || q.port === undefined) delete q.port; return q; })
         .filter(p => p.port !== undefined || p.endPort !== undefined);
       if (!ports.length) {
-        errorsBox.textContent = 'Укажите порт или выберите «Все порты»';
+        errorsBox.textContent = 'Enter a port or choose "All ports"';
         return;
       }
       rule.ports = ports;
@@ -1675,20 +1675,20 @@ function buildHeader() {
 
   const title = document.createElement('h1');
   title.className = 'app-title';
-  title.textContent = 'Редактор NetworkPolicy';
+  title.textContent = 'NetworkPolicy Editor';
   header.appendChild(title);
 
   const actions = document.createElement('div');
   actions.className = 'header-actions';
-  actions.appendChild(makeButton('btn-sample', 'Пример', () => {
+  actions.appendChild(makeButton('btn-sample', 'Example', () => {
     setState(createSamplePolicy());
   }, 'btn-sample'));
-  actions.appendChild(makeButton('btn-reset', 'Сбросить', () => {
-    if (window.confirm('Сбросить политику к примеру?')) {
+  actions.appendChild(makeButton('btn-reset', 'Reset', () => {
+    if (window.confirm('Reset the policy to the example?')) {
       setState(createSamplePolicy());
     }
   }, 'btn-reset'));
-  actions.appendChild(makeButton('btn-copy', 'Копировать ссылку', copyLink, 'btn-copy'));  header.appendChild(actions);
+  actions.appendChild(makeButton('btn-copy', 'Copy link', copyLink, 'btn-copy'));  header.appendChild(actions);
 }
 
 // ===== модалка podSelector =====
@@ -1718,7 +1718,7 @@ function openSelectorModal() {
 
   const title = document.createElement('div');
   title.className = 'modal-title';
-  title.textContent = 'Селектор пода (podSelector)';
+  title.textContent = 'Pod selector (podSelector)';
   panel.appendChild(title);
 
   const errorsBox = document.createElement('div');
@@ -1736,8 +1736,8 @@ function openSelectorModal() {
 
   const footer = document.createElement('div');
   footer.className = 'modal-footer';
-  footer.appendChild(makeButton('btn-cancel', 'Отмена', closeSelectorModal));
-  footer.appendChild(makeButton('btn-apply', 'Применить', () => {
+  footer.appendChild(makeButton('btn-cancel', 'Cancel', closeSelectorModal));
+  footer.appendChild(makeButton('btn-apply', 'Apply', () => {
     const sel = cleanSelector(draft);
     const probe = deepCopy(state);
     if (!isPlainObject(probe.spec)) probe.spec = {};
@@ -1780,9 +1780,9 @@ function copyLink() {
   if (navigator.clipboard?.writeText) {
     Promise.resolve(navigator.clipboard.writeText(url)).catch(() => {});
   } else if (typeof window.prompt === 'function') {
-    window.prompt('Скопируйте ссылку:', url);
+    window.prompt('Copy the link:', url);
   }
-  showToast('Ссылка скопирована');
+  showToast('Link copied');
 }
 
 // ===== bootstrap =====
@@ -1793,7 +1793,7 @@ function copyLink() {
   } else if (r.absent) {
     state = createSamplePolicy();
   } else {
-    showBanner(`Не удалось загрузить политику из ссылки: ${r.error}`);
+    showBanner(`Failed to load the policy from the link: ${r.error}`);
     state = createSamplePolicy();
   }
   buildHeader();

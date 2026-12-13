@@ -23,7 +23,7 @@ test('в шапке нет полей name/namespace — только загол
   assert.equal(d.querySelector('#policy-namespace'), null, 'поля metadata.namespace нет');
   const title = d.querySelector('.app-title');
   assert.ok(title, 'заголовок на месте');
-  assert.equal(title.textContent, 'Редактор NetworkPolicy');
+  assert.equal(title.textContent, 'NetworkPolicy Editor');
   assert.ok(d.querySelector('#btn-sample') && d.querySelector('#btn-reset') && d.querySelector('#btn-copy'), 'кнопки на месте');
   dom.window.close();
 });
@@ -33,7 +33,7 @@ test('модалка podSelector: правка меток', () => {
   NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { podSelector: { matchLabels: { app: 'web' } } } }).policy);
   click(dom, d.querySelector('#pod-selector-summary'));
   assert.ok(d.querySelector('#modal-selector').classList.contains('open'));
-  assert.equal(d.querySelector('#modal-selector .modal-title').textContent, 'Селектор пода (podSelector)');
+  assert.equal(d.querySelector('#modal-selector .modal-title').textContent, 'Pod selector (podSelector)');
   const val = d.querySelector('#modal-selector .label-row .label-val');
   setVal(dom, val, 'api');
   click(dom, d.querySelector('#modal-selector .btn-apply'));

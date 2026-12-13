@@ -133,7 +133,7 @@ test('снятие «Все порты» без единого порта бло
   all.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
   click(dom, d.querySelector('#modal-rule .btn-apply'));
   assert.ok(d.querySelector('#modal-rule').classList.contains('open'));
-  assert.match(d.querySelector('#modal-rule .modal-errors').textContent, /Все порты|порт/i);
+  assert.match(d.querySelector('#modal-rule .modal-errors').textContent, /All ports|port/i);
   dom.window.close();
 });
 

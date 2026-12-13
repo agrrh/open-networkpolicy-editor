@@ -33,7 +33,7 @@ test('тост показывается при копировании', () => {
   const { dom, d } = setup();
   click(dom, d.querySelector('#btn-copy'));
   const toast = d.querySelector('#toast');
-  assert.match(toast.textContent, /Ссылка скопирована/);
+  assert.match(toast.textContent, /Link copied/);
   assert.ok(toast.classList.contains('show'));
   dom.window.close();
 });

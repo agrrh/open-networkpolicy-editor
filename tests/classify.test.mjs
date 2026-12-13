@@ -26,16 +26,16 @@ test('chipLabel — пример с kube-dns и остальные формат�
     namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'kube-system' } },
     podSelector: { matchLabels: { 'k8s-app': 'kube-dns' } },
   };
-  assert.equal(NPE.chipLabel(dns, 'default'), 'в NS kube-system поды k8s-app=kube-dns');
+  assert.equal(NPE.chipLabel(dns, 'default'), 'in NS kube-system pods k8s-app=kube-dns');
   assert.equal(NPE.chipLabel({ podSelector: { matchLabels: { role: 'frontend' } } }, 'default'), 'role=frontend');
-  assert.equal(NPE.chipLabel({ podSelector: {} }, 'default'), 'все поды namespace default');
-  assert.equal(NPE.chipLabel(undefined, 'default'), 'Любой трафик');
-  assert.equal(NPE.chipLabel({ ipBlock: { cidr: '203.0.113.0/24', except: ['10.0.0.0/8'] } }, 'x'), '203.0.113.0/24 (кроме 10.0.0.0/8)');
+  assert.equal(NPE.chipLabel({ podSelector: {} }, 'default'), 'all pods in namespace default');
+  assert.equal(NPE.chipLabel(undefined, 'default'), 'Any traffic');
+  assert.equal(NPE.chipLabel({ ipBlock: { cidr: '203.0.113.0/24', except: ['10.0.0.0/8'] } }, 'x'), '203.0.113.0/24 (except 10.0.0.0/8)');
   assert.equal(
     NPE.chipLabel({ podSelector: { matchLabels: { a: 'b' }, matchExpressions: [{ key: 'tier', operator: 'In', values: ['front', 'back'] }] } }, 'x'),
     'a=b; tier In front,back'
   );
-  assert.equal(NPE.chipLabel({ namespaceSelector: {} }, 'x'), 'весь кластер');
+  assert.equal(NPE.chipLabel({ namespaceSelector: {} }, 'x'), 'whole cluster');
   dom.window.close();
 });
 
@@ -51,7 +51,7 @@ test('columnModel на богатой политике', () => {
   const egr = NPE.columnModel(p, 'egress');
   assert.equal(egr.chips.length, 1);
   assert.equal(egr.chips[0].zone, 'cluster');
-  assert.equal(egr.chips[0].label, 'в NS kube-system поды k8s-app=kube-dns');
+  assert.equal(egr.chips[0].label, 'in NS kube-system pods k8s-app=kube-dns');
   dom.window.close();
 });
 

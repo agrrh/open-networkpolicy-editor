@@ -76,7 +76,7 @@ test('bootstrap: валидный np восстанавливает полити
 test('bootstrap: мусор в np → баннер и sample', () => {
   const dom = loadApp({ query: '?np=%%%broken%%%' });
   const d = dom.window.document;
-  assert.match(d.querySelector('#url-error').textContent, /Не удалось загрузить политику из ссылки:/);
+  assert.match(d.querySelector('#url-error').textContent, /Failed to load the policy from the link:/);
   assert.equal(dom.window.NPE.getState().metadata.name, 'untitled-policy');
   dom.window.close();
 });
