@@ -44,13 +44,16 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .default-target { background: #f4f4f4; border: 1px dashed #c6c6c6; color: #525252; border-radius: 4px; padding: 4px 8px; font-size: 13px; }
 .add-rule-btn { flex: 0 0 auto; white-space: nowrap; border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-family: inherit; }
 .add-rule-btn:hover { background: #edf5ff; }
-/* замки политики по умолчанию: вход (ingress) и выход (egress) целевого блока */
-.lock-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; background: #fff; border: 1px solid currentColor; }
-.lock-btn[data-dir="ingress"] { left: 6px; }
-.lock-btn[data-dir="egress"] { right: 6px; }
-.lock-btn.lock-open { color: #0f9960; }
-.lock-btn.lock-closed { color: #da1e28; }
-.lock-btn:hover { box-shadow: 0 0 0 3px rgba(22, 22, 22, .08); }
+/* замки политики по умолчанию: вход (ingress) и выход (egress) целевого блока.
+   Центр замка лежит на границе pod-блока (left/right: -16px при ширине 30px —
+   центр на середине 2px-бордера); обводки нет — круг заливается цветом
+   состояния, значок замка белый (currentColor). z-index: 2 — выше SVG-стрелок */
+.lock-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; border: none; z-index: 2; }
+.lock-btn[data-dir="ingress"] { left: -16px; }
+.lock-btn[data-dir="egress"] { right: -16px; }
+.lock-btn.lock-open { background: #0f9960; color: #fff; }
+.lock-btn.lock-closed { background: #da1e28; color: #fff; }
+.lock-btn:hover { box-shadow: 0 0 0 3px rgba(22, 22, 22, .15); }
 /* Модалки */
 .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(22,22,22,.45); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
 .modal-overlay.open { display: flex; }
@@ -865,6 +868,20 @@ function elbowPath(x1, y1, x2, y2, xb) {
     ` L ${x2} ${y2}`;
 }
 
+// путь «строка → шина → общая точка» (ingress): горизонтальный отход от грани
+// блока, один скруглённый угол на вертикальной шине xB и вертикаль к общей
+// точке (xB, yJ). Наконечника нет — это линия схода, а не стрелка
+function busFeedPath(x1, y1, xB, yJ) {
+  const dy = yJ - y1;
+  if (Math.abs(dy) < 2) return `M ${x1} ${y1} L ${xB} ${y1}`;
+  const sx = Math.sign(xB - x1);
+  const sy = Math.sign(dy);
+  const R = Math.min(10, Math.abs(dy) / 2, Math.abs(xB - x1));
+  if (R < 1) return `M ${x1} ${y1} L ${xB} ${y1} L ${xB} ${yJ}`;
+  const s1 = sx * sy > 0 ? 1 : 0;
+  return `M ${x1} ${y1} L ${xB - sx * R} ${y1} A ${R} ${R} 0 0 ${s1} ${xB} ${y1 + sy * R} L ${xB} ${yJ}`;
+}
+
 function drawArrows() {
   const diagram = document.getElementById('diagram');
   if (!diagram) return;
@@ -926,48 +943,67 @@ function drawArrows() {
     }
   }
 
-  for (const dir of ['ingress', 'egress']) {
-    const st = dirState[dir];
-    const rows = rowSources[dir];
-    const n = rows.length;
-    rows.forEach((rowObj, i) => {
-      const el = rowObj.el;
-      let x1, y1, x2, y2, xb;
-      if (zeroMode) {
-        // jsdom: нулевые rect — синтетическая геометрия (важно лишь то, что числа конечны)
-        const fy = 60 + i * 45;
-        const ay = 140 + i * 26;
-        if (dir === 'ingress') { x1 = FB.leftX; y1 = fy; x2 = FB.podLeft; y2 = ay; xb = FB.podLeft - 20 - i * 12; }
-        else { x1 = FB.podRight; y1 = ay; x2 = FB.rightX; y2 = fy; xb = FB.podRight + 20 + i * 12; }
-      } else {
-        const r = rel(el.getBoundingClientRect());
-        const p = rel(podRect);
-        const rowY = r.top + (r.bottom - r.top) / 2;
-        // точка входа на грань pod распределяется сверху вниз в порядке строк
-        const pad = 14;
-        const podH = p.bottom - p.top;
-        const ay = n > 1 ? p.top + pad + i * (podH - 2 * pad) / (n - 1) : p.top + podH / 2;
-        // локоть у грань pod; верхняя строка — ближе всего к pod, нижние дальше
-        // (иначе вертикальные участки пересекались бы с горизонтальными)
-        const gap = dir === 'ingress' ? p.left - r.right : r.left - p.right;
-        const spacing = n > 1 ? Math.max(4, (gap - 28) / (n - 1)) : 0;
-        const off = 16 + i * spacing;
-        if (dir === 'ingress') {
-          x1 = r.right; y1 = rowY; x2 = p.left; y2 = ay;
-          xb = Math.max(r.right + 6, Math.min(p.left - off, p.left - 6));
-        } else {
-          x1 = p.right; y1 = ay; x2 = r.left; y2 = rowY;
-          xb = Math.min(r.left - 6, Math.max(p.right + off, p.right + 6));
-        }
-      }
-      if (![x1, y1, x2, y2, xb].every(Number.isFinite)) return;
-      const path = document.createElementNS(SVG_NS, 'path');
-      path.setAttribute('d', elbowPath(x1, y1, x2, y2, xb));
-      path.dataset.dir = dir;
-      path.dataset.zone = rowObj.zone;
-      path.setAttribute('class', `arrow arrow-${st}`);
-      path.setAttribute('marker-end', st === 'deny' ? 'url(#arrow-head-deny)' : 'url(#arrow-head)');
-      svg.appendChild(path);
+  // вариант А (согласовано 2026-12-14):
+  // ingress — каждая строка отходит от своей грани, сгибается на вертикальной
+  // шине у pod и сходится в ОДНУ общую точку на уровне замка; из общей точки
+  // одна подводящая стрелка (с наконечником) входит в замок.
+  // egress — все стрелки выходят из замка общим стволом, поднимаются/опускаются
+  // до уровня своей строки и входят в неё по прямой (наконечник у строки).
+  // Замки лежат на границе pod-блока, поэтому геометрия считается от их rect.
+  const BUS_IN = 20;    // от грани замка ingress до вертикальной шины
+  const BUS_OUT = 18;   // от грани замка egress до точки выхода ствола
+  const LOCK_HALF = 16; // синтетическая полуширина замка для zeroMode (jsdom)
+  const mkPath = (d, dir, zone, st, marker) => {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    path.dataset.dir = dir;
+    if (zone) path.dataset.zone = zone;
+    path.setAttribute('class', `arrow arrow-${st}`);
+    if (marker) path.setAttribute('marker-end', marker);
+    svg.appendChild(path);
+    return path;
+  };
+  const headFor = st => (st === 'deny' ? 'url(#arrow-head-deny)' : 'url(#arrow-head)');
+
+  // геометрия стороны: центр/грань замка (в zeroMode — синтетика от FB)
+  function lockSide(dir) {
+    const el = diagram.querySelector(`.lock-btn[data-dir="${dir}"]`);
+    const lr = el && !zeroMode ? rel(el.getBoundingClientRect()) : null;
+    return lr
+      ? { cy: (lr.top + lr.bottom) / 2, edge: dir === 'ingress' ? lr.left : lr.right }
+      : { cy: 250, edge: dir === 'ingress' ? FB.podLeft - LOCK_HALF : FB.podRight + LOCK_HALF };
+  }
+
+  // ---- ingress: строка → шина → общая точка; затем одна стрелка в замок
+  {
+    const st = dirState.ingress;
+    const { cy, edge } = lockSide('ingress');
+    const busX = edge - BUS_IN;
+    rowSources.ingress.forEach((rowObj, i) => {
+      const r = zeroMode ? null : rel(rowObj.el.getBoundingClientRect());
+      const x1 = r ? r.right : FB.leftX;
+      const y1 = r ? r.top + (r.bottom - r.top) / 2 : 60 + i * 45;
+      if (![x1, y1, busX, cy].every(Number.isFinite)) return;
+      mkPath(busFeedPath(x1, y1, busX, cy), 'ingress', rowObj.zone, st, null);
+    });
+    // подводящая стрелка: общая точка → грань замка (единственный наконечник ingress)
+    if ([busX, cy, edge].every(Number.isFinite)) {
+      const feed = mkPath(`M ${busX} ${cy} L ${edge - 1} ${cy}`, 'ingress', null, st, headFor(st));
+      feed.dataset.role = 'feed';
+    }
+  }
+
+  // ---- egress: ствол от замка → вертикаль до уровня строки → прямой вход в строку
+  {
+    const st = dirState.egress;
+    const { cy, edge } = lockSide('egress');
+    const busX = edge + BUS_OUT;
+    rowSources.egress.forEach((rowObj, i) => {
+      const r = zeroMode ? null : rel(rowObj.el.getBoundingClientRect());
+      const x2 = r ? r.left : FB.rightX;
+      const y2 = r ? r.top + (r.bottom - r.top) / 2 : 60 + i * 45;
+      if (![edge, cy, busX, x2, y2].every(Number.isFinite)) return;
+      mkPath(elbowPath(edge, cy, x2, y2, busX), 'egress', rowObj.zone, st, headFor(st));
     });
   }
 }

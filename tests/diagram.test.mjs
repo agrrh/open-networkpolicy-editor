@@ -130,35 +130,24 @@ test('удаление последнего peer-item оставляет пра�
   dom.window.close();
 });
 
-// ===== стрелки от каждого блока-строки (чип / дефолтная цель) к pod: ортогональные, скруглённые углы ~10px =====
+// ===== вариант А: ingress сходится в одну общую точку у pod и одна стрелка ведёт в замок;
+// egress разится от замка стволом до уровня строки и входит в строку по прямой =====
 
-test('по одной стрелке на строку: чип и дефолтная цель', () => {
-  const { dom, d, NPE } = setup();
-  // дефолтная политика: чипов нет, только дефолтные цели (ingress 3 + egress 4)
-  let rows = d.querySelectorAll('.slice-card .chip, .slice-card .default-target');
-  let paths = d.querySelectorAll('#arrows > path');
-  assert.equal(paths.length, rows.length, 'дефолт: по одной стрелке на строку');
-  assert.ok(rows.length >= 7, `ожидалось >= 7 строк в дефолтной политике, найдено ${rows.length}`);
-  // богатая политика: стрелки получают и чипы реальных правил
-  seedRich({ d, NPE });
-  rows = d.querySelectorAll('.slice-card .chip, .slice-card .default-target');
-  paths = d.querySelectorAll('#arrows > path');
-  assert.ok(d.querySelectorAll('.slice-card .chip').length >= 1, 'в богатой политике есть чипы');
-  assert.equal(paths.length, rows.length, 'богатая: по одной стрелке на строку (чип + цель)');
-  dom.window.close();
-});
-
-test('стрелка: ортогональный маршрут от строки к pod с двумя скруглёнными углами', () => {
-  const { dom, d, NPE } = setup();
+// стаб геометрии: diagram 1200x500; pod: левая грань 500, правая 700, centerY 250;
+// замки с центром на границе pod (ingress 485..515, egress 685..715, centerY 250);
+// строки (дефолтные цели): ingress правая грань 290, egress левая грань 910;
+// centerY строк по зонам: outside 70 / sameNs 250 / cluster 430
+function stubGeometry(win) {
   const rect = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b, width: r - l, height: b - t, x: l, y: t });
-  // pod: левая грань 500, правая 700, верх 200, низ 300 (centerY 250)
-  // дефолтные цели ingress (3 строки, i=0..2): centerY 70 / 250 / 430, правая грань 290
   const cyMap = { outside: 70, sameNs: 250, cluster: 430 };
-  const origGB = dom.window.Element.prototype.getBoundingClientRect;
-  dom.window.Element.prototype.getBoundingClientRect = function () {
+  const origGB = win.Element.prototype.getBoundingClientRect;
+  win.Element.prototype.getBoundingClientRect = function () {
     if (this.id === 'diagram') return rect(0, 0, 1200, 500);
     if (this.id === 'pod-card') return rect(500, 200, 700, 300);
-    if (this.classList && this.classList.contains('default-target')) {
+    if (this.classList && this.classList.contains('lock-btn')) {
+      return this.dataset.dir === 'ingress' ? rect(485, 235, 515, 265) : rect(685, 235, 715, 265);
+    }
+    if (this.classList && (this.classList.contains('chip') || this.classList.contains('default-target'))) {
       const card = this.closest('.slice-card');
       const cy = cyMap[card && card.dataset.zone] ?? 250;
       return card && card.dataset.dir === 'egress'
@@ -167,46 +156,96 @@ test('стрелка: ортогональный маршрут от строк�
     }
     return origGB.call(this);
   };
-  try {
-    NPE.render();
-  } finally {
-    dom.window.Element.prototype.getBoundingClientRect = origGB;
-  }
+  return () => { win.Element.prototype.getBoundingClientRect = origGB; };
+}
 
-  const ing = d.querySelector('#arrows > path[data-dir="ingress"][data-zone="outside"]');
-  const dd = ing.getAttribute('d');
-  assert.ok(!/C/.test(dd), 'нет кубических кривых — ортогональный маршрут');
-  assert.equal((dd.match(/A 10 10/g) || []).length, 2, 'два скруглённых прямых угла радиусом 10');
-  assert.ok(/^M 290 70/.test(dd), 'выход из правой грани строки (right=290, centerY=70) — а не из карточки');
-  assert.ok(/L 500 214$/.test(dd), 'вход в pod перпендикулярно левой грани (x=500, точка входа y=214)');
+function renderStubs(window, fn) {
+  const restore = stubGeometry(window);
+  try { fn(); } finally { restore(); }
+}
+
+test('по одной стрелке на строку + одна подводящая стрелка к замку (ingress)', () => {
+  const { dom, d, NPE } = setup();
+  // дефолтная политика: чипов нет, только дефолтные цели (ingress 3 + egress 4)
+  let rows = d.querySelectorAll('.slice-card .chip, .slice-card .default-target');
+  assert.equal(rows.length, 7, 'в дефолтной политике 7 строк');
+  let paths = d.querySelectorAll('#arrows > path');
+  assert.equal(paths.length, rows.length + 1, 'дефолт: стрелки строк + одна подводящая');
+  // богатая политика: стрелки получают и чипы реальных правил
+  seedRich({ d, NPE });
+  rows = d.querySelectorAll('.slice-card .chip, .slice-card .default-target');
+  assert.ok(rows.length >= 10, `в богатой политике >= 10 строк, найдено ${rows.length}`);
+  paths = d.querySelectorAll('#arrows > path');
+  assert.equal(paths.length, rows.length + 1, 'богатая: стрелки строк + одна подводящая');
   dom.window.close();
 });
 
-test('стрелка строки без вертикального смещения остаётся прямой', () => {
-  const { dom, d, NPE } = setup();
-  const rect = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b, width: r - l, height: b - t, x: l, y: t });
-  const cyMap = { outside: 70, sameNs: 250, cluster: 430 };
-  const origGB = dom.window.Element.prototype.getBoundingClientRect;
-  dom.window.Element.prototype.getBoundingClientRect = function () {
-    if (this.id === 'diagram') return rect(0, 0, 1200, 500);
-    if (this.id === 'pod-card') return rect(500, 200, 700, 300);
-    if (this.classList && this.classList.contains('default-target')) {
-      const card = this.closest('.slice-card');
-      const cy = cyMap[card && card.dataset.zone] ?? 250;
-      return card && card.dataset.dir === 'egress'
-        ? rect(910, cy - 10, 1080, cy + 10)
-        : rect(120, cy - 10, 290, cy + 10);
-    }
-    return origGB.call(this);
-  };
-  try {
-    NPE.render();
-  } finally {
-    dom.window.Element.prototype.getBoundingClientRect = origGB;
-  }
-  // sameNs — вторая строка (i=1): точка входа ay = 200+14+1*(100-28)/2 = 250 == centerY строки → dy=0
-  const ing = d.querySelector('#arrows > path[data-dir="ingress"][data-zone="sameNs"]');
-  const dd = ing.getAttribute('d');
-  assert.equal(dd, 'M 290 250 L 500 250', 'dy=0 → прямая горизонталь без дуг');
+test('наконечники: подводящая стрелка (ingress) и стрелки egress — есть, у строк ingress нет', () => {
+  const { dom, window, d, NPE } = setup();
+  renderStubs(window, () => NPE.render());
+  const feeds = d.querySelectorAll('#arrows > path[data-role="feed"]');
+  assert.equal(feeds.length, 1, 'ровно одна подводящая стрелка');
+  assert.equal(feeds[0].dataset.dir, 'ingress');
+  assert.ok(feeds[0].getAttribute('marker-end'), 'подводящая стрелка имеет наконечник (в замок)');
+  const ingRows = d.querySelectorAll('#arrows > path[data-dir="ingress"]:not([data-role="feed"])');
+  assert.ok(ingRows.length >= 3);
+  for (const p of ingRows) assert.equal(p.getAttribute('marker-end'), null, 'у строк ingress наконечников нет — это линии схода');
+  const egRows = d.querySelectorAll('#arrows > path[data-dir="egress"]');
+  assert.ok(egRows.length >= 4);
+  for (const p of egRows) assert.ok(p.getAttribute('marker-end'), 'у строк egress наконечник (вход в строку)');
+  dom.window.close();
+});
+
+test('строка ingress: отход от грани строки, один скруглённый угол на шине, сход в общую точку', () => {
+  const { dom, window, d, NPE } = setup();
+  renderStubs(window, () => NPE.render());
+  // шина busX = lockL(485) - 20 = 465; общая точка J = (465, 250)
+  const sel = z => d.querySelector(`#arrows > path[data-dir="ingress"][data-zone="${z}"]:not([data-role="feed"])`);
+  const outside = sel('outside').getAttribute('d');
+  assert.ok(!/C/.test(outside), 'нет кубических кривых — ортогональный маршрут');
+  assert.equal(outside, 'M 290 70 L 455 70 A 10 10 0 0 1 465 80 L 465 250',
+    'выход из правой грани строки → угол у шины → вертикаль к общей точке (465, 250)');
+  const cluster = sel('cluster').getAttribute('d');
+  assert.equal(cluster, 'M 290 430 L 455 430 A 10 10 0 0 0 465 420 L 465 250',
+    'нижняя строка: угол вниз, вертикаль вверх к общей точке');
+  dom.window.close();
+});
+
+test('строка на уровне замка идёт прямо; подводящая стрелка — от общей точки к замку', () => {
+  const { dom, window, d, NPE } = setup();
+  renderStubs(window, () => NPE.render());
+  // sameNs: centerY 250 == cy замка → dy=0, без углов
+  const sameNs = d.querySelector('#arrows > path[data-dir="ingress"][data-zone="sameNs"]:not([data-role="feed"])').getAttribute('d');
+  assert.equal(sameNs, 'M 290 250 L 465 250', 'dy=0 → прямая до общей точки');
+  // подводящая: от общей точки (465, 250) до грани замка (485 - 1)
+  const feed = d.querySelector('#arrows > path[data-role="feed"]').getAttribute('d');
+  assert.equal(feed, 'M 465 250 L 484 250', 'одна стрелка из общей точки в замок');
+  dom.window.close();
+});
+
+test('строка egress: ствол от замка, вертикаль до уровня строки, прямой вход в строку', () => {
+  const { dom, window, d, NPE } = setup();
+  renderStubs(window, () => NPE.render());
+  // ствол: от правой грани замка (715) до busX = 715 + 18 = 733
+  const sel = z => d.querySelector(`#arrows > path[data-dir="egress"][data-zone="${z}"]`);
+  const outside = sel('outside').getAttribute('d');
+  assert.ok(!/C/.test(outside), 'нет кубических кривых — ортогональный маршрут');
+  assert.equal(outside, 'M 715 250 L 723 250 A 10 10 0 0 0 733 240 L 733 80 A 10 10 0 0 1 743 70 L 910 70',
+    'ствол из замка → два скруглённых угла → вход в левую грань строки по прямой');
+  const sameNs = sel('sameNs').getAttribute('d');
+  assert.equal(sameNs, 'M 715 250 L 910 250', 'строка на уровне замка — прямой вход');
+  dom.window.close();
+});
+
+test('замок: центр на границе pod, обводки нет, цветная заливка и белый значок', () => {
+  const { dom, d } = setup();
+  const css = d.querySelector('style').textContent;
+  assert.match(css, /\.lock-btn\s*\{[^}]*border:\s*none/, 'обводка убрана');
+  assert.match(css, /\.lock-btn\[data-dir="ingress"\]\s*\{\s*left:\s*-16px/, 'замок ingress: центр на левой границе pod');
+  assert.match(css, /\.lock-btn\[data-dir="egress"\]\s*\{\s*right:\s*-16px/, 'замок egress: центр на правой границе pod');
+  assert.match(css, /\.lock-btn\.lock-open\s*\{[^}]*background:\s*#0f9960/, 'открыт — зелёная заливка');
+  assert.match(css, /\.lock-btn\.lock-closed\s*\{[^}]*background:\s*#da1e28/, 'закрыт — красная заливка');
+  assert.match(css, /\.lock-btn\.lock-open\s*\{[^}]*color:\s*#fff/, 'значок открытого замка белый');
+  assert.match(css, /\.lock-btn\.lock-closed\s*\{[^}]*color:\s*#fff/, 'значок закрытого замка белый');
   dom.window.close();
 });
