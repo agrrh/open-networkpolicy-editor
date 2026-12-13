@@ -59,7 +59,7 @@ test('маркеры стрелок: разрешение — зелёный, з
   dom.window.close();
 });
 
-test('снятие policyTypes через замок: замок открывается, пометка, правила остаются', () => {
+test('снятие policyTypes через замок: замок открывается, правила остаются', () => {
   const { dom, window, d, NPE } = setup();
   seedRich({ d, NPE });
   assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-closed'), 'policyTypes содержит Ingress — замок закрыт');
@@ -67,7 +67,6 @@ test('снятие policyTypes через замок: замок открыва�
   assert.equal(NPE.getState().spec.ingress.length, 2);
   assert.ok(!NPE.getState().spec.policyTypes.includes('Ingress'));
   assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-open'), 'замок ingress открыт');
-  assert.match(d.querySelector('.hidden-rules-note[data-dir="ingress"]').textContent, /\(2\)/);
   d.querySelector('.lock-btn[data-dir="ingress"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   assert.equal(d.querySelectorAll('.slice-card[data-dir="ingress"] .chip').length, 2);
   dom.window.close();
@@ -78,7 +77,6 @@ test('deny-all: замок ingress закрыт (красный), egress отк�
   NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { policyTypes: ['Ingress'], ingress: [] } }).policy);
   assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-closed'), 'ingress запрещён по умолчанию');
   assert.ok(d.querySelector('.lock-btn[data-dir="egress"]').classList.contains('lock-open'), 'egress разрешён по умолчанию');
-  assert.ok(d.querySelector('.hidden-rules-note[data-dir="ingress"]').hidden);
   dom.window.close();
 });
 
@@ -106,7 +104,6 @@ test('удаление последнего peer-item оставляет пра�
   const rule = NPE.getState().spec.ingress[0];
   assert.ok(!('from' in rule));
   assert.ok(rule.ports);
-  assert.equal(d.querySelector('.any-banner[data-dir="ingress"]').textContent, 'All traffic');
   dom.window.close();
 });
 

@@ -48,8 +48,6 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .lock-btn.lock-open { color: #0f9960; }
 .lock-btn.lock-closed { color: #da1e28; }
 .lock-btn:hover { box-shadow: 0 0 0 3px rgba(22, 22, 22, .08); }
-.any-banner { padding: 6px 8px; border-radius: 4px; background: #defbe6; color: #0e6027; font-weight: 600; }
-.hidden-rules-note { color: #525252; font-size: 12px; }
 /* Модалки */
 .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(22,22,22,.45); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
 .modal-overlay.open { display: flex; }
@@ -703,20 +701,6 @@ function buildColumn(dir) {
   col.dataset.dir = dir;
   const inner = document.createElement('div');
   inner.className = 'col-inner';
-
-  const anyBanner = document.createElement('div');
-  anyBanner.className = 'any-banner';
-  anyBanner.dataset.dir = dir;
-  anyBanner.textContent = 'All traffic';
-  anyBanner.hidden = !model.chips.some(c => c.zone === 'any');
-  inner.appendChild(anyBanner);
-
-  const note = document.createElement('div');
-  note.className = 'hidden-rules-note';
-  note.dataset.dir = dir;
-  note.textContent = `rules saved but not applied (${model.hiddenRulesCount})`;
-  note.hidden = !(model.mode === 'unrestricted' && model.hiddenRulesCount > 0);
-  inner.appendChild(note);
 
   for (const z of ZONES) {
     const card = document.createElement('div');
