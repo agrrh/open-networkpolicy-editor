@@ -77,6 +77,9 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 #yaml-text { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace; font-size: 13px; border: 1px solid #8d8d8d; border-radius: 4px; padding: 8px; }
 .yaml-error { color: #da1e28; font-size: 13px; margin-top: 6px; white-space: pre-wrap; }
 .yaml-error:empty { margin: 0; }
+.yaml-errors { color: #da1e28; font-size: 12px; margin-top: 6px; max-height: 84px; overflow: auto; }
+.yaml-errors[hidden] { display: none; }
+.yaml-validation-item { margin-top: 2px; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: #161616; color: #fff; padding: 10px 18px; border-radius: 4px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 200; }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 /* Стрелки */
@@ -94,6 +97,7 @@ path.arrow-deny { stroke: #8a8a8a; stroke-width: 2; fill: none; stroke-dasharray
     <div class="yaml-panel-title">YAML</div>
     <textarea id="yaml-text" spellcheck="false" aria-label="YAML политики"></textarea>
     <div id="yaml-error" class="yaml-error" hidden></div>
+    <div id="yaml-errors" class="yaml-errors" hidden aria-label="Ошибки схемы NetworkPolicy"></div>
   </div>
 </div>
 <script>
@@ -846,6 +850,31 @@ function render() {
   diagram.appendChild(buildColumn('egress'));
   drawArrows();
   syncYamlPanel();
+  refreshYamlValidation();
+}
+
+// живая валидация схемы NetworkPolicy: ошибки видны сразу после любого изменения state
+function refreshYamlValidation() {
+  const box = document.getElementById('yaml-errors');
+  if (!box || !state) return;
+  let errors = [];
+  try {
+    errors = validatePolicy(state) || [];
+  } catch (e) {
+    errors = [];
+  }
+  box.textContent = '';
+  if (!errors.length) {
+    box.hidden = true;
+    return;
+  }
+  for (const msg of errors) {
+    const item = document.createElement('div');
+    item.className = 'yaml-validation-item';
+    item.textContent = '• ' + msg;
+    box.appendChild(item);
+  }
+  box.hidden = false;
 }
 
 function showBanner(text) {
