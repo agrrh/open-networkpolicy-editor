@@ -13,7 +13,7 @@ function seedRich({ d, NPE }) {
   NPE.setState(NPE.normalizePolicy(RICH_RAW).policy);
 }
 
-test('дефолтная политика: 6 зон, баннеры «All traffic allowed», без чипов', () => {
+test('дефолтная политика: 6 зон, замки открыты (разрешает), без чипов', () => {
   const { dom, d } = setup();
   const cards = d.querySelectorAll('.slice-card');
   assert.equal(cards.length, 6);
@@ -21,8 +21,8 @@ test('дефолтная политика: 6 зон, баннеры «All traffi
   assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] h3').textContent, 'In the same Namespace');
   assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] h3').textContent, 'Inside the cluster');
   assert.equal(d.querySelectorAll('.chip').length, 0);
-  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'All traffic allowed');
-  assert.equal(d.querySelector('.col-banner[data-dir="egress"]').textContent, 'All traffic allowed');
+  assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-open'), 'замок ingress открыт');
+  assert.ok(d.querySelector('.lock-btn[data-dir="egress"]').classList.contains('lock-open'), 'замок egress открыт');
   assert.equal(d.querySelector('#pod-name').textContent, 'untitled-policy');
   assert.equal(d.querySelector('#ptype-ingress').checked, false);
   assert.equal(d.querySelector('#ptype-egress').checked, false);
@@ -59,15 +59,16 @@ test('маркеры стрелок: разрешение — зелёный, з
   dom.window.close();
 });
 
-test('снятие policyTypes: баннер + пометка, правила остаются', () => {
+test('снятие policyTypes: замок открывается, пометка, правила остаются', () => {
   const { dom, window, d, NPE } = setup();
   seedRich({ d, NPE });
+  assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-closed'), 'policyTypes содержит Ingress — замок закрыт');
   const cb = d.querySelector('#ptype-ingress');
   cb.checked = false;
   cb.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.equal(NPE.getState().spec.ingress.length, 2);
   assert.ok(!NPE.getState().spec.policyTypes.includes('Ingress'));
-  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'All traffic allowed');
+  assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-open'), 'замок ingress открыт');
   assert.match(d.querySelector('.hidden-rules-note[data-dir="ingress"]').textContent, /\(2\)/);
   cb.checked = true;
   cb.dispatchEvent(new window.Event('change', { bubbles: true }));
@@ -75,11 +76,28 @@ test('снятие policyTypes: баннер + пометка, правила о
   dom.window.close();
 });
 
-test('deny-all и allow-all баннеры', () => {
+test('deny-all: замок ingress закрыт (красный), egress открыт', () => {
   const { dom, d, NPE } = setup();
   NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { policyTypes: ['Ingress'], ingress: [] } }).policy);
-  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'All traffic denied');
+  assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-closed'), 'ingress запрещён по умолчанию');
+  assert.ok(d.querySelector('.lock-btn[data-dir="egress"]').classList.contains('lock-open'), 'egress разрешён по умолчанию');
   assert.ok(d.querySelector('.hidden-rules-note[data-dir="ingress"]').hidden);
+  dom.window.close();
+});
+
+test('клик по замку тогглает policyType: визуализация + YAML', () => {
+  const { dom, window, d, NPE } = setup();
+  const lock = d.querySelector('.lock-btn[data-dir="ingress"]');
+  assert.ok(lock.classList.contains('lock-open'), 'по умолчанию разрешает — замок открыт');
+  lock.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  assert.ok(NPE.getState().spec.policyTypes.includes('Ingress'), 'Ingress добавлен в policyTypes');
+  assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-closed'), 'замок закрыт');
+  assert.match(d.querySelector('#yaml-text').value, /- Ingress/, 'YAML обновлён');
+  assert.equal(d.querySelector('#ptype-ingress').checked, true, 'чекбокс синхронизирован');
+  d.querySelector('.lock-btn[data-dir="ingress"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  assert.ok(!NPE.getState().spec.policyTypes.includes('Ingress'), 'Ingress убран из policyTypes');
+  assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-open'), 'замок снова открыт');
+  assert.ok(!/- Ingress/.test(d.querySelector('#yaml-text').value), 'YAML снова без Ingress');
   dom.window.close();
 });
 

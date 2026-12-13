@@ -65,7 +65,7 @@ test('e2e: снятие policyTypes сохраняет правила в state',
   const cb = d.querySelector('#ptype-egress');
   cb.checked = false;
   cb.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-  assert.equal(d.querySelector('.col-banner[data-dir="egress"]').textContent, 'All traffic allowed');
+  assert.ok(d.querySelector('.lock-btn[data-dir="egress"]').classList.contains('lock-open'), 'замок egress открыт');
   assert.equal(NPE.getState().spec.egress.length, 2);
   dom.window.close();
 });

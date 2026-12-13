@@ -19,16 +19,15 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .yaml-panel-actions { display: flex; gap: 8px; margin-left: auto; }
 .yaml-panel-actions button { border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-family: inherit; font-size: 13px; }
 .yaml-panel-actions .btn-copy { background: #0f62fe; color: #fff; }
-#diagram { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 48px; min-width: 1100px; align-items: start; }
+#diagram { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 48px; min-width: 1100px; align-items: start; padding: 0 32px; box-sizing: border-box; }
 #arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .col { display: flex; flex-direction: column; gap: 12px; }
 /* содержимое боковых колонок притянуто к внешнему краю — у стрелок больше пространства */
 .col[data-dir="ingress"] { align-items: flex-start; }
 .col[data-dir="egress"] { align-items: flex-end; }
-.col h2 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
 .slice-card { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); width: 100%; max-width: 380px; box-sizing: border-box; }
 .slice-card h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
-#pod-card { background: #fff; border: 2px solid #0f62fe; border-radius: 8px; padding: 16px; min-width: 220px; align-self: center; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+#pod-card { background: #fff; border: 2px solid #0f62fe; border-radius: 8px; padding: 16px; min-width: 220px; align-self: center; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.12); position: relative; }
 #pod-name { font-weight: 700; }
 #pod-ns { color: #525252; font-size: 13px; margin-bottom: 8px; }
 #pod-selector-summary { border: 1px dashed #0f62fe; background: #edf5ff; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-family: inherit; }
@@ -39,8 +38,13 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .chip button:hover { opacity: 1; background: rgba(14,96,39,.12); }
 .add-rule-btn { margin-top: 8px; border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-family: inherit; }
 .add-rule-btn:hover { background: #edf5ff; }
-.col-banner { padding: 8px; border-radius: 4px; background: #defbe6; color: #0e6027; }
-.col-banner.deny { background: #fff1f1; color: #da1e28; }
+/* замки политики по умолчанию: вход (ingress) и выход (egress) целевого блока */
+.lock-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; background: #fff; border: 1px solid currentColor; }
+.lock-btn[data-dir="ingress"] { left: 6px; }
+.lock-btn[data-dir="egress"] { right: 6px; }
+.lock-btn.lock-open { color: #0f9960; }
+.lock-btn.lock-closed { color: #da1e28; }
+.lock-btn:hover { box-shadow: 0 0 0 3px rgba(22, 22, 22, .08); }
 .any-banner { padding: 6px 8px; border-radius: 4px; background: #defbe6; color: #0e6027; font-weight: 600; }
 .hidden-rules-note { color: #525252; font-size: 12px; }
 .ptype-toggles { display: flex; gap: 12px; justify-content: center; margin-top: 10px; }
@@ -696,26 +700,12 @@ function buildColumn(dir) {
   col.className = 'col';
   col.dataset.dir = dir;
 
-  const h = document.createElement('h2');
-  h.textContent = dir === 'ingress' ? 'Ingress' : 'Egress';
-  col.appendChild(h);
-
   const anyBanner = document.createElement('div');
   anyBanner.className = 'any-banner';
   anyBanner.dataset.dir = dir;
   anyBanner.textContent = 'All traffic';
   anyBanner.hidden = !model.chips.some(c => c.zone === 'any');
   col.appendChild(anyBanner);
-
-  const banner = document.createElement('div');
-  banner.className = 'col-banner';
-  banner.dataset.dir = dir;
-  if (model.mode === 'unrestricted') banner.textContent = 'All traffic allowed';
-  else if (model.denyAll) banner.textContent = 'All traffic denied';
-  else banner.textContent = '';
-  banner.classList.toggle('deny', !!model.denyAll);
-  banner.hidden = !(model.mode === 'unrestricted' || model.denyAll);
-  col.appendChild(banner);
 
   const note = document.createElement('div');
   note.className = 'hidden-rules-note';
@@ -755,9 +745,58 @@ function buildColumn(dir) {
   return col;
 }
 
+// замок политики по умолчанию: зелёный открытый (разрешает) / красный закрытый (запрещает)
+function buildLockSvg(open) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '18');
+  svg.setAttribute('aria-hidden', 'true');
+  const body = document.createElementNS(SVG_NS, 'rect');
+  body.setAttribute('x', '5');
+  body.setAttribute('y', '10.5');
+  body.setAttribute('width', '14');
+  body.setAttribute('height', '9.5');
+  body.setAttribute('rx', '2');
+  body.setAttribute('fill', 'currentColor');
+  svg.appendChild(body);
+  const shackle = document.createElementNS(SVG_NS, 'path');
+  // закрытый: обе ножки вставлены в корпус; открытый: правая ножка приподнята
+  shackle.setAttribute('d', open
+    ? 'M8 10.5 V7.5 a4 4 0 0 1 8 0'
+    : 'M8 10.5 V7.5 a4 4 0 0 1 8 0 V10.5');
+  shackle.setAttribute('fill', 'none');
+  shackle.setAttribute('stroke', 'currentColor');
+  shackle.setAttribute('stroke-width', '2');
+  shackle.setAttribute('stroke-linecap', 'round');
+  svg.appendChild(shackle);
+  return svg;
+}
+
+function buildLockButton(dir) {
+  const type = dir === 'ingress' ? 'Ingress' : 'Egress';
+  const has = Array.isArray(state.spec.policyTypes) && state.spec.policyTypes.includes(type);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'lock-btn ' + (has ? 'lock-closed' : 'lock-open');
+  btn.dataset.dir = dir;
+  const label = `${type}: ${has ? 'denied' : 'allowed'} by default (click to toggle)`;
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  btn.appendChild(buildLockSvg(!has));
+  btn.addEventListener('click', () => {
+    const now = Array.isArray(state.spec.policyTypes) && state.spec.policyTypes.includes(type);
+    togglePolicyType(type, !now);
+  });
+  return btn;
+}
+
 function buildPodCard() {
   const card = document.createElement('div');
   card.id = 'pod-card';
+
+  card.appendChild(buildLockButton('ingress'));
+  card.appendChild(buildLockButton('egress'));
 
   const name = document.createElement('div');
   name.id = 'pod-name';

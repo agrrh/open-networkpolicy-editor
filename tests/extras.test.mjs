@@ -115,6 +115,7 @@ test('CSS: боковое содержимое прижато к внешним 
   assert.ok(css.includes('.col[data-dir="ingress"] { align-items: flex-start; }'), 'левая колонка — к левому краю');
   assert.ok(css.includes('.col[data-dir="egress"] { align-items: flex-end; }'), 'правая колонка — к правому краю');
   assert.ok(/\.slice-card \{[^}]*max-width: 380px/.test(css), 'карточки ограничены шириной');
+  assert.ok(/#diagram \{[^}]*padding: 0 32px/.test(css), 'отступ по краям области визуализации');
   assert.ok(!css.includes('.header-actions'), 'CSS шапочных действий больше нет');
   dom.window.close();
 });
