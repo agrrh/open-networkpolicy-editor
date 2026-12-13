@@ -19,6 +19,353 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 <script>
 'use strict';
 window.NPE = {};
+
+// ===== константы =====
+const API_VERSION = 'networking.k8s.io/v1';
+const KIND = 'NetworkPolicy';
+const PROTOCOLS = ['TCP', 'UDP', 'SCTP'];
+const OPERATORS = ['In', 'NotIn', 'Exists', 'DoesNotExist'];
+const POLICY_TYPES = ['Ingress', 'Egress'];
+const NS_NAME_LABEL = 'kubernetes.io/metadata.name';
+
+const SAMPLE_YAML = `apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-web-and-dns
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              role: frontend
+      ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - ipBlock:
+            cidr: 203.0.113.0/24
+      ports:
+        - protocol: TCP
+          port: 443
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+`;
+
+// ===== хелперы =====
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function isValidCidr(s) {
+  if (typeof s !== 'string' || !s.includes('/')) return false;
+  const idx = s.indexOf('/');
+  const ip = s.slice(0, idx);
+  const prefixStr = s.slice(idx + 1);
+  if (!/^\d+$/.test(prefixStr)) return false;
+  const prefix = Number(prefixStr);
+  if (ip.includes(':')) return /^[0-9a-fA-F:.]+$/.test(ip) && ip.length > 0;
+  const parts = ip.split('.');
+  if (parts.length !== 4) return false;
+  if (!parts.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255)) return false;
+  return prefix <= 32;
+}
+
+// ===== нормализация =====
+function normalizeSelector(sel, path, errors) {
+  if (!isPlainObject(sel)) { errors.push(`${path} must be a mapping`); return null; }
+  const out = {};
+  if (sel.matchLabels !== undefined) {
+    if (!isPlainObject(sel.matchLabels)) errors.push(`${path}.matchLabels must be a mapping`);
+    else if (Object.keys(sel.matchLabels).length) out.matchLabels = { ...sel.matchLabels };
+  }
+  if (sel.matchExpressions !== undefined) {
+    if (!Array.isArray(sel.matchExpressions)) errors.push(`${path}.matchExpressions must be an array`);
+    else if (sel.matchExpressions.length) {
+      const exprs = [];
+      let bad = false;
+      for (const e of sel.matchExpressions) {
+        if (!isPlainObject(e)) { errors.push(`${path}.matchExpressions: item must be a mapping`); bad = true; break; }
+        exprs.push({ ...e });
+      }
+      if (!bad) out.matchExpressions = exprs;
+    }
+  }
+  for (const k of Object.keys(sel)) {
+    if (k !== 'matchLabels' && k !== 'matchExpressions') out[k] = sel[k];
+  }
+  return out;
+}
+
+function normalizePeer(peer, path, errors) {
+  const out = {};
+  if (peer.podSelector !== undefined) {
+    const r = normalizeSelector(peer.podSelector, `${path}.podSelector`, errors);
+    if (r) out.podSelector = r;
+  }
+  if (peer.namespaceSelector !== undefined) {
+    const r = normalizeSelector(peer.namespaceSelector, `${path}.namespaceSelector`, errors);
+    if (r) out.namespaceSelector = r;
+  }
+  if (peer.ipBlock !== undefined) {
+    if (!isPlainObject(peer.ipBlock)) {
+      errors.push(`${path}.ipBlock must be a mapping`);
+    } else {
+      const ib = {};
+      if (typeof peer.ipBlock.cidr === 'string' && peer.ipBlock.cidr.length) ib.cidr = peer.ipBlock.cidr;
+      else errors.push(`${path}.ipBlock.cidr is required`);
+      if (peer.ipBlock.except !== undefined) {
+        if (!Array.isArray(peer.ipBlock.except)) errors.push(`${path}.ipBlock.except must be an array`);
+        else if (peer.ipBlock.except.length) {
+          if (peer.ipBlock.except.every(c => typeof c === 'string')) ib.except = [...peer.ipBlock.except];
+          else errors.push(`${path}.ipBlock.except must contain strings`);
+        }
+      }
+      for (const k of Object.keys(peer.ipBlock)) {
+        if (k !== 'cidr' && k !== 'except') ib[k] = peer.ipBlock[k];
+      }
+      out.ipBlock = ib;
+    }
+  }
+  for (const k of Object.keys(peer)) {
+    if (k !== 'podSelector' && k !== 'namespaceSelector' && k !== 'ipBlock') out[k] = peer[k];
+  }
+  return out;
+}
+
+function normalizeRules(arr, dir, errors) {
+  if (!Array.isArray(arr)) { errors.push(`spec.${dir} must be an array`); return null; }
+  const peerKey = dir === 'ingress' ? 'from' : 'to';
+  const rules = [];
+  let bad = false;
+  arr.forEach((rule, i) => {
+    const path = `spec.${dir}[${i}]`;
+    if (!isPlainObject(rule)) { errors.push(`${path} must be a mapping`); bad = true; return; }
+    const out = {};
+    if (rule[peerKey] !== undefined) {
+      if (!Array.isArray(rule[peerKey])) {
+        errors.push(`${path}.${peerKey} must be an array`); bad = true;
+      } else if (rule[peerKey].length) {
+        const peers = [];
+        rule[peerKey].forEach((peer, j) => {
+          if (!isPlainObject(peer)) { errors.push(`${path}.${peerKey}[${j}] must be a mapping`); bad = true; return; }
+          peers.push(normalizePeer(peer, `${path}.${peerKey}[${j}]`, errors));
+        });
+        if (peers.length) out[peerKey] = peers;
+      }
+    }
+    if (rule.ports !== undefined) {
+      if (!Array.isArray(rule.ports)) {
+        errors.push(`${path}.ports must be an array`); bad = true;
+      } else if (rule.ports.length) {
+        const ports = [];
+        rule.ports.forEach((p, j) => {
+          const ppath = `${path}.ports[${j}]`;
+          if (!isPlainObject(p)) { errors.push(`${ppath} must be a mapping`); bad = true; return; }
+          const outP = {};
+          if (p.port !== undefined) {
+            if (typeof p.port === 'number' || (typeof p.port === 'string' && p.port.length)) outP.port = p.port;
+            else errors.push(`${ppath}.port must be a number or a non-empty string`);
+          }
+          if (p.endPort !== undefined) {
+            if (typeof p.endPort === 'number') outP.endPort = p.endPort;
+            else errors.push(`${ppath}.endPort must be a number`);
+          }
+          if (p.protocol !== undefined) {
+            if (PROTOCOLS.includes(p.protocol)) outP.protocol = p.protocol;
+            else errors.push(`${ppath}.protocol must be one of TCP, UDP, SCTP`);
+          }
+          for (const k of Object.keys(p)) {
+            if (k !== 'port' && k !== 'endPort' && k !== 'protocol') outP[k] = p[k];
+          }
+          ports.push(outP);
+        });
+        if (ports.length) out.ports = ports;
+      }
+    }
+    for (const k of Object.keys(rule)) {
+      if (k !== peerKey && k !== 'ports') out[k] = rule[k];
+    }
+    rules.push(out);
+  });
+  return bad ? null : rules;
+}
+
+function normalizePolicy(raw) {
+  const errors = [];
+  if (!isPlainObject(raw)) return { ok: false, error: 'policy must be a mapping' };
+
+  let kind = raw.kind;
+  if (kind === undefined || kind === null) kind = KIND;
+  else if (kind !== KIND) return { ok: false, error: `unsupported kind: ${String(kind)}` };
+
+  let apiVersion = raw.apiVersion;
+  if (apiVersion === undefined || apiVersion === null) apiVersion = API_VERSION;
+  else if (apiVersion !== API_VERSION) return { ok: false, error: `unsupported apiVersion: ${String(apiVersion)}` };
+
+  const policy = { apiVersion, kind };
+
+  let metadataIn = {};
+  if (raw.metadata !== undefined) {
+    if (!isPlainObject(raw.metadata)) return { ok: false, error: 'metadata must be a mapping' };
+    metadataIn = raw.metadata;
+  }
+  if (metadataIn.name !== undefined && typeof metadataIn.name !== 'string') return { ok: false, error: 'metadata.name must be a string' };
+  if (metadataIn.namespace !== undefined && typeof metadataIn.namespace !== 'string') return { ok: false, error: 'metadata.namespace must be a string' };
+  const metaOut = { name: metadataIn.name ?? '', namespace: metadataIn.namespace ?? '' };
+  for (const k of Object.keys(metadataIn)) {
+    if (k !== 'name' && k !== 'namespace') metaOut[k] = metadataIn[k];
+  }
+  policy.metadata = metaOut;
+
+  let specIn = {};
+  if (raw.spec !== undefined) {
+    if (!isPlainObject(raw.spec)) return { ok: false, error: 'spec must be a mapping' };
+    specIn = raw.spec;
+  }
+
+  const specOut = {};
+  if (specIn.podSelector !== undefined) {
+    const r = normalizeSelector(specIn.podSelector, 'spec.podSelector', errors);
+    if (r) specOut.podSelector = r;
+  }
+  if (specIn.policyTypes !== undefined) {
+    if (!Array.isArray(specIn.policyTypes)) errors.push('spec.policyTypes must be an array');
+    else {
+      const seen = [];
+      for (const t of specIn.policyTypes) {
+        if (POLICY_TYPES.includes(t) && !seen.includes(t)) seen.push(t);
+      }
+      specOut.policyTypes = seen;
+    }
+  }
+  for (const dir of ['ingress', 'egress']) {
+    if (specIn[dir] !== undefined) {
+      const r = normalizeRules(specIn[dir], dir, errors);
+      if (r) specOut[dir] = r;
+    }
+  }
+  for (const k of Object.keys(specIn)) {
+    if (k !== 'podSelector' && k !== 'policyTypes' && k !== 'ingress' && k !== 'egress') specOut[k] = specIn[k];
+  }
+
+  if (errors.length) return { ok: false, error: errors.join('; ') };
+  policy.spec = specOut;
+  return { ok: true, policy };
+}
+
+// ===== валидация =====
+function validateSelector(sel, path, errors) {
+  if (!isPlainObject(sel)) return;
+  if (Array.isArray(sel.matchExpressions)) {
+    sel.matchExpressions.forEach((e, j) => {
+      const ep = `${path}.matchExpressions[${j}]`;
+      if (!isPlainObject(e)) { errors.push(`${ep} must be a mapping`); return; }
+      if (typeof e.key !== 'string' || !e.key.length) errors.push(`${ep}.key: required`);
+      if (!OPERATORS.includes(e.operator)) {
+        errors.push(`${ep}.operator: must be one of In, NotIn, Exists, DoesNotExist`);
+        return;
+      }
+      if (e.operator === 'In' || e.operator === 'NotIn') {
+        if (!Array.isArray(e.values) || e.values.length === 0 || !e.values.every(v => typeof v === 'string')) {
+          errors.push(`${ep}.values: must be a non-empty array of strings`);
+        }
+      } else if (Array.isArray(e.values) && e.values.length > 0) {
+        errors.push(`${ep}.values: must be empty for ${e.operator}`);
+      }
+    });
+  }
+}
+
+function validatePolicy(policy) {
+  const errors = [];
+  if (!isPlainObject(policy)) return ['policy must be a mapping'];
+  const spec = isPlainObject(policy.spec) ? policy.spec : {};
+
+  validateSelector(spec.podSelector, 'spec.podSelector', errors);
+
+  for (const dir of ['ingress', 'egress']) {
+    const rules = spec[dir];
+    if (!Array.isArray(rules)) continue;
+    const peerKey = dir === 'ingress' ? 'from' : 'to';
+    rules.forEach((rule, i) => {
+      const path = `spec.${dir}[${i}]`;
+      if (!isPlainObject(rule)) { errors.push(`${path} must be a mapping`); return; }
+      const peers = rule[peerKey];
+      if (Array.isArray(peers)) {
+        peers.forEach((peer, j) => {
+          const ppath = `${path}.${peerKey}[${j}]`;
+          if (!isPlainObject(peer)) return;
+          validateSelector(peer.podSelector, `${ppath}.podSelector`, errors);
+          validateSelector(peer.namespaceSelector, `${ppath}.namespaceSelector`, errors);
+          if (isPlainObject(peer.ipBlock)) {
+            if (!isValidCidr(peer.ipBlock.cidr)) errors.push(`${ppath}.ipBlock.cidr: invalid CIDR`);
+            if (Array.isArray(peer.ipBlock.except)) {
+              peer.ipBlock.except.forEach((c, k) => {
+                if (!isValidCidr(c)) errors.push(`${ppath}.ipBlock.except[${k}]: invalid CIDR`);
+              });
+            }
+          }
+        });
+      }
+      if (Array.isArray(rule.ports)) {
+        rule.ports.forEach((p, j) => {
+          const ppath = `${path}.ports[${j}]`;
+          if (!isPlainObject(p)) return;
+          if (p.protocol !== undefined && !PROTOCOLS.includes(p.protocol)) {
+            errors.push(`${ppath}.protocol: must be one of TCP, UDP, SCTP`);
+          }
+          if (p.port !== undefined) {
+            if (typeof p.port === 'number') {
+              if (!Number.isInteger(p.port) || p.port < 1 || p.port > 65535) {
+                errors.push(`${ppath}.port: must be an integer 1..65535`);
+              }
+            } else if (typeof p.port !== 'string' || !p.port.length) {
+              errors.push(`${ppath}.port: must be a number or a non-empty string`);
+            }
+          }
+          if (p.endPort !== undefined) {
+            if (typeof p.port === 'string') {
+              errors.push(`${ppath}.endPort: endPort requires numeric port`);
+            } else if (!Number.isInteger(p.endPort) || p.endPort < 1 || p.endPort > 65535) {
+              errors.push(`${ppath}.endPort: must be an integer 1..65535`);
+            } else if (typeof p.port === 'number' && p.endPort < p.port) {
+              errors.push(`${ppath}.endPort: must be >= port`);
+            }
+          }
+        });
+      }
+    });
+  }
+  return errors;
+}
+
+// ===== пример =====
+function createSamplePolicy() {
+  const loaded = jsyaml.load(SAMPLE_YAML);
+  const r = normalizePolicy(loaded);
+  if (!r.ok) throw new Error(`sample policy failed to normalize: ${r.error}`);
+  return r.policy;
+}
+
+window.NPE.createSamplePolicy = createSamplePolicy;
+window.NPE.normalizePolicy = normalizePolicy;
+window.NPE.validatePolicy = validatePolicy;
 </script>
 </body>
 </html>
