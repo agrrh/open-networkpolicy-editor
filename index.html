@@ -111,40 +111,10 @@ const NS_NAME_LABEL = 'kubernetes.io/metadata.name';
 const SAMPLE_YAML = `apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-web-and-dns
-  namespace: default
+  name: untitled-policy
 spec:
-  podSelector:
-    matchLabels:
-      app: web
-  policyTypes:
-    - Ingress
-    - Egress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              role: frontend
-      ports:
-        - protocol: TCP
-          port: 8080
-    - from:
-        - ipBlock:
-            cidr: 203.0.113.0/24
-      ports:
-        - protocol: TCP
-          port: 443
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-          podSelector:
-            matchLabels:
-              k8s-app: kube-dns
-      ports:
-        - protocol: UDP
-          port: 53
+  podSelector: {}
+  policyTypes: []
 `;
 
 // ===== хелперы =====
@@ -307,7 +277,11 @@ function normalizePolicy(raw) {
   }
   if (metadataIn.name !== undefined && typeof metadataIn.name !== 'string') return { ok: false, error: 'metadata.name must be a string' };
   if (metadataIn.namespace !== undefined && typeof metadataIn.namespace !== 'string') return { ok: false, error: 'metadata.namespace must be a string' };
-  const metaOut = { name: metadataIn.name ?? '', namespace: metadataIn.namespace ?? '' };
+  const metaOut = { name: metadataIn.name ?? '' };
+  // пустой namespace не выводим в YAML (семантически эквивалентен отсутствию)
+  if (typeof metadataIn.namespace === 'string' && metadataIn.namespace !== '') {
+    metaOut.namespace = metadataIn.namespace;
+  }
   for (const k of Object.keys(metadataIn)) {
     if (k !== 'name' && k !== 'namespace') metaOut[k] = metadataIn[k];
   }
@@ -1572,7 +1546,15 @@ function buildHeader() {
   });
   nsInput.addEventListener('input', () => {
     if (!isPlainObject(state.metadata)) state.metadata = {};
-    state.metadata.namespace = nsInput.value;
+    const meta = state.metadata;
+    const v = nsInput.value;
+    // пересобираем metadata с каноническим порядком ключей (name, namespace, …остальные)
+    const rebuilt = { name: meta.name ?? '' };
+    if (typeof v === 'string' && v !== '') rebuilt.namespace = v;
+    for (const k of Object.keys(meta)) {
+      if (k !== 'name' && k !== 'namespace') rebuilt[k] = meta[k];
+    }
+    state.metadata = rebuilt;
     render();
     scheduleUrlSync();
   });

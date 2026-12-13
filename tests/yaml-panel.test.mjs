@@ -30,7 +30,7 @@ test('живой YAML: поле всегда видно и отражает stat
   const d = dom.window.document;
   const yaml = d.querySelector('#yaml-text');
   assert.ok(yaml, 'textarea #yaml-text должна существовать');
-  assert.match(yaml.value, /name: allow-web-and-dns/);
+  assert.match(yaml.value, /name: untitled-policy/);
   // правка в state видна в YAML
   setVal(d.querySelector('#policy-name'), 'изменено-имя');
   assert.match(d.querySelector('#yaml-text').value, /name: изменено-имя/);
@@ -41,7 +41,7 @@ test('живой YAML: правка YAML меняет state и визуализ�
   const dom = loadApp();
   const d = dom.window.document;
   const yaml = d.querySelector('#yaml-text');
-  const text = yaml.value.replace('name: allow-web-and-dns', 'name: из-yaml');
+  const text = yaml.value.replace('name: untitled-policy', 'name: из-yaml');
   setVal(yaml, text);
   assert.equal(dom.window.NPE.getState().metadata.name, 'из-yaml');
   assert.equal(d.querySelector('#pod-name').textContent, 'из-yaml');
@@ -69,7 +69,7 @@ test('живой YAML: битый YAML не ломает state и визуали
 test('живой YAML: debounce обновляет URL', async () => {
   const dom = loadApp();
   const d = dom.window.document;
-  setVal(d.querySelector('#yaml-text'), d.querySelector('#yaml-text').value.replace('name: allow-web-and-dns', 'name: url-sync'));
+  setVal(d.querySelector('#yaml-text'), d.querySelector('#yaml-text').value.replace('name: untitled-policy', 'name: url-sync'));
   await new Promise(r => setTimeout(r, 400));
   const np = new URL(dom.window.location.href).searchParams.get('np');
   assert.ok(np, 'np-параметр должен обновиться');
@@ -178,7 +178,7 @@ test('blur с валидным YAML нормализует до канониче
   const H = dom.window.NPE;
   const canonical = H.policyToYaml(H.getState());
   ta.focus();
-  ta.value = canonical.replace('name: allow-web-and-dns', 'name:    после-blur   ');
+  ta.value = canonical.replace('name: untitled-policy', 'name:    после-blur   ');
   ta.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
   assert.equal(H.getState().metadata.name, 'после-blur');
   ta.blur();

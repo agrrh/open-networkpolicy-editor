@@ -2,19 +2,36 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadApp } from './harness.mjs';
 import { plain } from './helpers.mjs';
+import { RICH_RAW } from './fixtures.mjs';
 
 function setup() {
   const dom = loadApp();
   return { dom, window: dom.window, d: dom.window.document, NPE: dom.window.NPE };
 }
 
-test('пример отрисован: колонки, зоны, чипы', () => {
+function seedRich({ d, NPE }) {
+  NPE.setState(NPE.normalizePolicy(RICH_RAW).policy);
+}
+
+test('дефолтная политика: 6 зон, баннеры «Разрешён весь трафик», без чипов', () => {
   const { dom, d } = setup();
   const cards = d.querySelectorAll('.slice-card');
   assert.equal(cards.length, 6);
   assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="outside"] h3').textContent, 'Вне кластера');
   assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] h3').textContent, 'В том же Namespace');
   assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] h3').textContent, 'Внутри кластера');
+  assert.equal(d.querySelectorAll('.chip').length, 0);
+  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'Разрешён весь трафик');
+  assert.equal(d.querySelector('.col-banner[data-dir="egress"]').textContent, 'Разрешён весь трафик');
+  assert.equal(d.querySelector('#pod-name').textContent, 'untitled-policy');
+  assert.equal(d.querySelector('#ptype-ingress').checked, false);
+  assert.equal(d.querySelector('#ptype-egress').checked, false);
+  dom.window.close();
+});
+
+test('богатая политика: чипы по зонам', () => {
+  const { dom, d, NPE } = setup();
+  seedRich({ d, NPE });
   const ingChips = d.querySelectorAll('.slice-card[data-dir="ingress"] .chip');
   assert.equal(ingChips.length, 2);
   assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-label').textContent, 'role=frontend');
@@ -34,6 +51,7 @@ test('стрелки есть и без NaN при нулевых rect', () => {
 
 test('снятие policyTypes: баннер + пометка, правила остаются', () => {
   const { dom, window, d, NPE } = setup();
+  seedRich({ d, NPE });
   const cb = d.querySelector('#ptype-ingress');
   cb.checked = false;
   cb.dispatchEvent(new window.Event('change', { bubbles: true }));
@@ -57,6 +75,7 @@ test('deny-all и allow-all баннеры', () => {
 
 test('удаление последнего peer-item оставляет правило «любой источник»', () => {
   const { dom, window, d, NPE } = setup();
+  seedRich({ d, NPE });
   const chip = d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip');
   chip.querySelector('.chip-remove').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   const rule = NPE.getState().spec.ingress[0];

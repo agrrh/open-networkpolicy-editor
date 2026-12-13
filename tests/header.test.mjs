@@ -40,6 +40,7 @@ test('ввод namespace обновляет state', () => {
 
 test('модалка podSelector: правка меток', () => {
   const { dom, d, NPE } = setup();
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { podSelector: { matchLabels: { app: 'web' } } } }).policy);
   click(dom, d.querySelector('#pod-selector-summary'));
   assert.ok(d.querySelector('#modal-selector').classList.contains('open'));
   assert.equal(d.querySelector('#modal-selector .modal-title').textContent, 'Селектор пода (podSelector)');
@@ -67,7 +68,7 @@ test('модалка podSelector: битое выражение блокируе
 
 test('шапка инициализируется из примера при bootstrap', () => {
   const { dom, d } = setup();
-  assert.equal(d.querySelector('#policy-name').value, 'allow-web-and-dns');
-  assert.equal(d.querySelector('#policy-namespace').value, 'default');
+  assert.equal(d.querySelector('#policy-name').value, 'untitled-policy');
+  assert.equal(d.querySelector('#policy-namespace').value, '');
   dom.window.close();
 });

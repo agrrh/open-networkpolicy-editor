@@ -2,24 +2,36 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadApp } from './harness.mjs';
 import { plain } from './helpers.mjs';
+import { RICH_RAW } from './fixtures.mjs';
 
 function setup() {
   const dom = loadApp();
   return { dom, NPE: dom.window.NPE };
 }
 
-test('пример соответствует спеке', () => {
+test('пример — untitled-policy без правил', () => {
   const { dom, NPE } = setup();
   const p = NPE.createSamplePolicy();
   assert.equal(p.apiVersion, 'networking.k8s.io/v1');
   assert.equal(p.kind, 'NetworkPolicy');
-  assert.equal(p.metadata.name, 'allow-web-and-dns');
-  assert.equal(p.metadata.namespace, 'default');
-  assert.equal(p.spec.podSelector.matchLabels.app, 'web');
-  assert.deepEqual(plain(p.spec.policyTypes), ['Ingress', 'Egress']);
-  assert.equal(p.spec.ingress.length, 2);
-  assert.equal(p.spec.egress.length, 1);
-  assert.deepEqual(plain(p.spec.egress[0].ports), [{ protocol: 'UDP', port: 53 }]);
+  assert.equal(p.metadata.name, 'untitled-policy');
+  assert.equal(p.metadata.namespace, undefined);
+  assert.deepEqual(plain(p.spec.podSelector), {});
+  assert.deepEqual(plain(p.spec.policyTypes), []);
+  assert.ok(!('ingress' in p.spec), 'у примера нет ingress');
+  assert.ok(!('egress' in p.spec), 'у примера нет egress');
+  // дамп совпадает с эталонным примером из требования
+  const yaml = NPE.policyToYaml(p);
+  assert.equal(yaml, [
+    'apiVersion: networking.k8s.io/v1',
+    'kind: NetworkPolicy',
+    'metadata:',
+    '  name: untitled-policy',
+    'spec:',
+    '  podSelector: {}',
+    '  policyTypes: []',
+    '',
+  ].join('\n'));
   dom.window.close();
 });
 
@@ -55,7 +67,7 @@ test('normalize отвергает чужие kind/apiVersion и битые фо
 
 test('validate ловит семантику', () => {
   const { dom, NPE } = setup();
-  const base = NPE.createSamplePolicy();
+  const base = NPE.normalizePolicy(RICH_RAW).policy;
   assert.deepEqual(plain(NPE.validatePolicy(base)), []);
 
   const bad = JSON.parse(JSON.stringify(base));

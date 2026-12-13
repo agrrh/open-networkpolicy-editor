@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadApp } from './harness.mjs';
 import { plain } from './helpers.mjs';
+import { RICH_RAW } from './fixtures.mjs';
 
 function setup() {
   const dom = loadApp();
@@ -38,9 +39,9 @@ test('chipLabel — пример с kube-dns и остальные формат�
   dom.window.close();
 });
 
-test('columnModel на примере', () => {
+test('columnModel на богатой политике', () => {
   const { dom, NPE } = setup();
-  const p = NPE.createSamplePolicy();
+  const p = NPE.normalizePolicy(RICH_RAW).policy;
   const ing = NPE.columnModel(p, 'ingress');
   assert.equal(ing.mode, 'restricted');
   assert.equal(ing.denyAll, false);
@@ -56,7 +57,7 @@ test('columnModel на примере', () => {
 
 test('columnModel: граневые случаи', () => {
   const { dom, NPE } = setup();
-  const base = NPE.createSamplePolicy();
+  const base = NPE.normalizePolicy(RICH_RAW).policy;
   const un = NPE.columnModel({ ...base, spec: { ...base.spec, policyTypes: [] } }, 'ingress');
   assert.equal(un.mode, 'unrestricted');
   assert.equal(un.hiddenRulesCount, 2);

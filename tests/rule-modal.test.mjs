@@ -2,10 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadApp } from './harness.mjs';
 import { plain } from './helpers.mjs';
+import { RICH_RAW } from './fixtures.mjs';
 
 function setup() {
   const dom = loadApp();
   return { dom, window: dom.window, d: dom.window.document, NPE: dom.window.NPE };
+}
+
+function seedRich(ctx) {
+  ctx.NPE.setState(ctx.NPE.normalizePolicy(RICH_RAW).policy);
 }
 
 function click(dom, el) {
@@ -33,21 +38,22 @@ test('+ Правило в ipBlock-зоне: пресет типа и созда�
   setVal(dom, d.querySelector('#modal-rule .port-row .port-proto'), 'TCP');
   click(dom, d.querySelector('#modal-rule .btn-apply'));
   const egr = NPE.getState().spec.egress;
-  assert.equal(egr.length, 2);
-  assert.deepEqual(plain(egr[1].to[0]), { ipBlock: { cidr: '192.0.2.0/24' } });
-  assert.deepEqual(plain(egr[1].ports), [{ port: 443, protocol: 'TCP' }]);
+  assert.equal(egr.length, 1);
+  assert.deepEqual(plain(egr[0].to[0]), { ipBlock: { cidr: '192.0.2.0/24' } });
+  assert.deepEqual(plain(egr[0].ports), [{ port: 443, protocol: 'TCP' }]);
   assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="outside"] .chip-label').textContent, '192.0.2.0/24');
   dom.window.close();
 });
 
 test('валидация блокирует apply', () => {
   const { dom, d, NPE } = setup();
+  const before = JSON.stringify(NPE.getState());
   click(dom, d.querySelector('.add-rule-btn[data-dir="ingress"][data-zone="outside"]'));
   setVal(dom, d.querySelector('#modal-rule .peer-ipblock-cidr'), 'garbage');
   click(dom, d.querySelector('#modal-rule .btn-apply'));
   assert.ok(d.querySelector('#modal-rule').classList.contains('open'));
   assert.ok(d.querySelector('#modal-rule .modal-errors').textContent.length > 0);
-  assert.equal(NPE.getState().spec.ingress.length, 2);
+  assert.equal(JSON.stringify(NPE.getState()), before, 'state не изменился после заблокированного apply');
   click(dom, d.querySelector('#modal-rule .btn-cancel'));
   assert.ok(!d.querySelector('#modal-rule').classList.contains('open'));
   dom.window.close();
@@ -67,6 +73,7 @@ test('авто-включение policyTypes при добавлении пра
 
 test('редактирование существующего правила через чип', () => {
   const { dom, d, NPE } = setup();
+  seedRich({ d, NPE });
   click(dom, d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .chip-edit'));
   assert.equal(d.querySelector('#modal-rule .peer-type').value, 'cluster');
   const keyInput = [...d.querySelectorAll('#modal-rule .peer-labels .label-key')].find(i => i.value === 'kubernetes.io/metadata.name');
@@ -82,6 +89,7 @@ test('редактирование существующего правила ч�
 
 test('удаление правила', () => {
   const { dom, d, NPE } = setup();
+  seedRich({ d, NPE });
   click(dom, d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-edit'));
   click(dom, d.querySelector('#modal-rule .btn-del-rule'));
   assert.equal(NPE.getState().spec.ingress.length, 1);
@@ -91,6 +99,7 @@ test('удаление правила', () => {
 
 test('esc закрывает без применения; add-peer добавляет sameNs', () => {
   const { dom, d, NPE } = setup();
+  seedRich({ d, NPE });
   click(dom, d.querySelector('.add-rule-btn[data-dir="egress"][data-zone="sameNs"]'));
   click(dom, d.querySelector('#modal-rule .btn-add-peer'));
   assert.equal(d.querySelectorAll('#modal-rule .peer-item').length, 2);

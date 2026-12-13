@@ -25,7 +25,7 @@ test('копирование ссылки: fallback prompt содержит np',
   click(dom, d.querySelector('#btn-copy'));
   assert.ok(prompted && prompted.includes('np='));
   const np = new URL(prompted).searchParams.get('np');
-  assert.equal(NPE.yamlToPolicy(NPE.fromBase64Url(np)).policy.metadata.name, 'allow-web-and-dns');
+  assert.equal(NPE.yamlToPolicy(NPE.fromBase64Url(np)).policy.metadata.name, 'untitled-policy');
   dom.window.close();
 });
 
@@ -42,8 +42,8 @@ test('Пример обновляет state и шапку', () => {
   const { dom, d, NPE } = setup();
   setVal(dom, d.querySelector('#policy-name'), 'ла-ла');
   click(dom, d.querySelector('#btn-sample'));
-  assert.equal(NPE.getState().metadata.name, 'allow-web-and-dns');
-  assert.equal(d.querySelector('#policy-name').value, 'allow-web-and-dns');
+  assert.equal(NPE.getState().metadata.name, 'untitled-policy');
+  assert.equal(d.querySelector('#policy-name').value, 'untitled-policy');
   dom.window.close();
 });
 
@@ -55,6 +55,6 @@ test('сброс с подтверждением и без', () => {
   assert.equal(NPE.getState().metadata.name, 'временная');
   dom.window.confirm = () => true;
   click(dom, d.querySelector('#btn-reset'));
-  assert.equal(NPE.getState().metadata.name, 'allow-web-and-dns');
+  assert.equal(NPE.getState().metadata.name, 'untitled-policy');
   dom.window.close();
 });

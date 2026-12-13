@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadApp } from './harness.mjs';
 import { plain } from './helpers.mjs';
+import { RICH_RAW } from './fixtures.mjs';
 
 function setup() {
   const dom = loadApp();
@@ -10,7 +11,7 @@ function setup() {
 
 test('yaml round-trip сохраняет политику и неизвестные поля', () => {
   const { dom, NPE } = setup();
-  const p = NPE.createSamplePolicy();
+  const p = NPE.normalizePolicy(RICH_RAW).policy;
   p.metadata.labels = { team: 'web' };
   const y = NPE.policyToYaml(p);
   assert.match(y, /name: allow-web-and-dns/);
@@ -76,7 +77,7 @@ test('bootstrap: мусор в np → баннер и sample', () => {
   const dom = loadApp({ query: '?np=%%%broken%%%' });
   const d = dom.window.document;
   assert.match(d.querySelector('#url-error').textContent, /Не удалось загрузить политику из ссылки:/);
-  assert.equal(dom.window.NPE.getState().metadata.name, 'allow-web-and-dns');
+  assert.equal(dom.window.NPE.getState().metadata.name, 'untitled-policy');
   dom.window.close();
 });
 
