@@ -23,7 +23,7 @@ test('в шапке только заголовок; кнопки действи
   assert.equal(d.querySelector('#policy-namespace'), null, 'поля metadata.namespace нет');
   const title = d.querySelector('.app-title');
   assert.ok(title, 'заголовок на месте');
-  assert.equal(title.textContent, 'NetworkPolicy Editor');
+  assert.equal(title.textContent, 'Open NetworkPolicy Editor');
   assert.equal(d.querySelector('#app-header .header-actions'), null, 'в шапке нет контейнера с кнопками');
   assert.equal(d.querySelector('#btn-sample'), null, 'кнопка Example убрана');
   for (const id of ['btn-reset', 'btn-copy', 'btn-download']) {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NetworkPolicy Editor</title>
+<title>Open NetworkPolicy Editor</title>
 <style>
 /* Структурная раскладка (финальная косметика — Task 9) */
 body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: #f4f4f4; color: #161616; }
@@ -108,8 +108,8 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: #161616; color: #fff; padding: 10px 18px; border-radius: 4px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 200; }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 /* Стрелки */
-path.arrow-ok { stroke: #0f9960; stroke-width: 2; fill: none; }
-path.arrow-deny { stroke: #da1e28; stroke-width: 2; fill: none; stroke-dasharray: 6 4; }
+path.arrow-ok { stroke: #0f9960; stroke-width: 1.5; fill: none; }
+path.arrow-deny { stroke: #da1e28; stroke-width: 1.5; fill: none; stroke-dasharray: 6 4; }
 /* Фокус */
 :focus-visible { outline: 2px solid #0f62fe; outline-offset: 1px; }
 </style>
@@ -914,38 +914,62 @@ function drawArrows() {
   }
   const dirState = { ingress: sideArrowState('ingress'), egress: sideArrowState('egress') };
 
-  ZONES.forEach((z, zi) => {
-    for (const dir of ['ingress', 'egress']) {
-      const card = diagram.querySelector(`.slice-card[data-dir="${dir}"][data-zone="${z.zone}"]`);
-      if (!card) continue;
-      let x1, y1, x2, y2;
+  // стрелки идут от каждого блока-строки в карточках зон: чип реального правила
+  // и каждая дефолтная цель. Строки собираются по направлениям в DOM-порядке
+  // (сверху вниз): сначала чипы карточки, затем её дефолтные цели.
+  const rowSources = { ingress: [], egress: [] };
+  for (const card of diagram.querySelectorAll('.slice-card')) {
+    const dir = card.dataset.dir;
+    if (!rowSources[dir]) continue;
+    for (const el of card.querySelectorAll('.chip, .default-target')) {
+      rowSources[dir].push({ el, zone: card.dataset.zone });
+    }
+  }
+
+  for (const dir of ['ingress', 'egress']) {
+    const st = dirState[dir];
+    const rows = rowSources[dir];
+    const n = rows.length;
+    rows.forEach((rowObj, i) => {
+      const el = rowObj.el;
+      let x1, y1, x2, y2, xb;
       if (zeroMode) {
-        const fy = FB.zoneY[zi] ?? 150;
-        if (dir === 'ingress') { x1 = FB.leftX; y1 = fy; x2 = FB.podLeft; y2 = fy; }
-        else { x1 = FB.podRight; y1 = fy; x2 = FB.rightX; y2 = fy; }
+        // jsdom: нулевые rect — синтетическая геометрия (важно лишь то, что числа конечны)
+        const fy = 60 + i * 45;
+        const ay = 140 + i * 26;
+        if (dir === 'ingress') { x1 = FB.leftX; y1 = fy; x2 = FB.podLeft; y2 = ay; xb = FB.podLeft - 20 - i * 12; }
+        else { x1 = FB.podRight; y1 = ay; x2 = FB.rightX; y2 = fy; xb = FB.podRight + 20 + i * 12; }
       } else {
-        const c = rel(card.getBoundingClientRect());
+        const r = rel(el.getBoundingClientRect());
         const p = rel(podRect);
-        const cy = c.top + (c.bottom - c.top) / 2;
-        const py = p.top + (p.bottom - p.top) / 2;
-        if (dir === 'ingress') { x1 = c.right; y1 = cy; x2 = p.left; y2 = py; }
-        else { x1 = p.right; y1 = py; x2 = c.left; y2 = cy; }
+        const rowY = r.top + (r.bottom - r.top) / 2;
+        // точка входа на грань pod распределяется сверху вниз в порядке строк
+        const pad = 14;
+        const podH = p.bottom - p.top;
+        const ay = n > 1 ? p.top + pad + i * (podH - 2 * pad) / (n - 1) : p.top + podH / 2;
+        // локоть у грань pod; верхняя строка — ближе всего к pod, нижние дальше
+        // (иначе вертикальные участки пересекались бы с горизонтальными)
+        const gap = dir === 'ingress' ? p.left - r.right : r.left - p.right;
+        const spacing = n > 1 ? Math.max(4, (gap - 28) / (n - 1)) : 0;
+        const off = 16 + i * spacing;
+        if (dir === 'ingress') {
+          x1 = r.right; y1 = rowY; x2 = p.left; y2 = ay;
+          xb = Math.max(r.right + 6, Math.min(p.left - off, p.left - 6));
+        } else {
+          x1 = p.right; y1 = ay; x2 = r.left; y2 = rowY;
+          xb = Math.min(r.left - 6, Math.max(p.right + off, p.right + 6));
+        }
       }
-      if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
+      if (![x1, y1, x2, y2, xb].every(Number.isFinite)) return;
       const path = document.createElementNS(SVG_NS, 'path');
-      const st = dirState[dir];
-      // локоть (прямой угол ~10px) расположен у края целевого блока:
-      // ingress — слева от левой грани pod, egress — справа от правой; сдвиг по зонам, чтобы вертикальные участки не накладывались
-      const podEdgeX = dir === 'ingress' ? x2 : x1;
-      const side = dir === 'ingress' ? -1 : 1;
-      path.setAttribute('d', elbowPath(x1, y1, x2, y2, podEdgeX + side * (24 + zi * 18)));
+      path.setAttribute('d', elbowPath(x1, y1, x2, y2, xb));
       path.dataset.dir = dir;
-      path.dataset.zone = z.zone;
+      path.dataset.zone = rowObj.zone;
       path.setAttribute('class', `arrow arrow-${st}`);
       path.setAttribute('marker-end', st === 'deny' ? 'url(#arrow-head-deny)' : 'url(#arrow-head)');
       svg.appendChild(path);
-    }
-  });
+    });
+  }
 }
 
 function render() {
@@ -1759,7 +1783,7 @@ function buildHeader() {
 
   const title = document.createElement('h1');
   title.className = 'app-title';
-  title.textContent = 'NetworkPolicy Editor';
+  title.textContent = 'Open NetworkPolicy Editor';
   header.appendChild(title);
 }
 

@@ -130,22 +130,40 @@ test('удаление последнего peer-item оставляет пра�
   dom.window.close();
 });
 
-// ===== ортогональные стрелки с прямыми углами (~10px) у целевого блока =====
+// ===== стрелки от каждого блока-строки (чип / дефолтная цель) к pod: ортогональные, скруглённые углы ~10px =====
 
-test('стрелки: ортогональный маршрут с двумя скруглёнными прямыми углами у pod', () => {
+test('по одной стрелке на строку: чип и дефолтная цель', () => {
+  const { dom, d, NPE } = setup();
+  // дефолтная политика: чипов нет, только дефолтные цели (ingress 3 + egress 4)
+  let rows = d.querySelectorAll('.slice-card .chip, .slice-card .default-target');
+  let paths = d.querySelectorAll('#arrows > path');
+  assert.equal(paths.length, rows.length, 'дефолт: по одной стрелке на строку');
+  assert.ok(rows.length >= 7, `ожидалось >= 7 строк в дефолтной политике, найдено ${rows.length}`);
+  // богатая политика: стрелки получают и чипы реальных правил
+  seedRich({ d, NPE });
+  rows = d.querySelectorAll('.slice-card .chip, .slice-card .default-target');
+  paths = d.querySelectorAll('#arrows > path');
+  assert.ok(d.querySelectorAll('.slice-card .chip').length >= 1, 'в богатой политике есть чипы');
+  assert.equal(paths.length, rows.length, 'богатая: по одной стрелке на строку (чип + цель)');
+  dom.window.close();
+});
+
+test('стрелка: ортогональный маршрут от строки к pod с двумя скруглёнными углами', () => {
   const { dom, d, NPE } = setup();
   const rect = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b, width: r - l, height: b - t, x: l, y: t });
-  // pod по центру: левая грань 500, правая 700, вертикальный центр 250
-  const cyMap = { outside: 80, sameNs: 400, cluster: 150 };
+  // pod: левая грань 500, правая 700, верх 200, низ 300 (centerY 250)
+  // дефолтные цели ingress (3 строки, i=0..2): centerY 70 / 250 / 430, правая грань 290
+  const cyMap = { outside: 70, sameNs: 250, cluster: 430 };
   const origGB = dom.window.Element.prototype.getBoundingClientRect;
   dom.window.Element.prototype.getBoundingClientRect = function () {
     if (this.id === 'diagram') return rect(0, 0, 1200, 500);
     if (this.id === 'pod-card') return rect(500, 200, 700, 300);
-    if (this.classList && this.classList.contains('slice-card')) {
-      const cy = cyMap[this.dataset.zone] ?? 250;
-      return this.dataset.dir === 'ingress'
-        ? rect(100, cy - 30, 300, cy + 30)   // правая грань 300
-        : rect(900, cy - 30, 1100, cy + 30); // левая грань 900
+    if (this.classList && this.classList.contains('default-target')) {
+      const card = this.closest('.slice-card');
+      const cy = cyMap[card && card.dataset.zone] ?? 250;
+      return card && card.dataset.dir === 'egress'
+        ? rect(910, cy - 10, 1080, cy + 10)   // egress: левая грань 910
+        : rect(120, cy - 10, 290, cy + 10);   // ingress: правая грань 290
     }
     return origGB.call(this);
   };
@@ -157,31 +175,27 @@ test('стрелки: ортогональный маршрут с двумя с
 
   const ing = d.querySelector('#arrows > path[data-dir="ingress"][data-zone="outside"]');
   const dd = ing.getAttribute('d');
-  assert.ok(!/C/.test(dd), ' нет кубических кривых — ортогональный маршрут');
+  assert.ok(!/C/.test(dd), 'нет кубических кривых — ортогональный маршрут');
   assert.equal((dd.match(/A 10 10/g) || []).length, 2, 'два скруглённых прямых угла радиусом 10');
-  assert.ok(/^M 300 80/.test(dd), 'выход из левой карточки (правая грань 300, центр 80)');
-  assert.ok(/L 500 250$/.test(dd), 'вход в pod перпендикулярно левой грани (горизонталь к x=500, y=250)');
-
-  const eg = d.querySelector('#arrows > path[data-dir="egress"][data-zone="outside"]');
-  const de = eg.getAttribute('d');
-  assert.ok(!/C/.test(de), 'egress: без кубических кривых');
-  assert.equal((de.match(/A 10 10/g) || []).length, 2, 'egress: два скруглённых угла');
-  assert.ok(/^M 700 250 L 714 250/.test(de), 'egress: горизонтальный выход из правой грани pod (x=700)');
+  assert.ok(/^M 290 70/.test(dd), 'выход из правой грани строки (right=290, centerY=70) — а не из карточки');
+  assert.ok(/L 500 214$/.test(dd), 'вход в pod перпендикулярно левой грани (x=500, точка входа y=214)');
   dom.window.close();
 });
 
-test('стрелка без вертикального смещения остаётся прямой', () => {
+test('стрелка строки без вертикального смещения остаётся прямой', () => {
   const { dom, d, NPE } = setup();
   const rect = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b, width: r - l, height: b - t, x: l, y: t });
+  const cyMap = { outside: 70, sameNs: 250, cluster: 430 };
   const origGB = dom.window.Element.prototype.getBoundingClientRect;
   dom.window.Element.prototype.getBoundingClientRect = function () {
     if (this.id === 'diagram') return rect(0, 0, 1200, 500);
-    if (this.id === 'pod-card') return rect(500, 200, 700, 300); // центр y=250
-    if (this.classList && this.classList.contains('slice-card')) {
-      // все карточки на уровне центра pod → dy=0
-      return this.dataset.dir === 'ingress'
-        ? rect(100, 220, 300, 280)
-        : rect(900, 220, 1100, 280);
+    if (this.id === 'pod-card') return rect(500, 200, 700, 300);
+    if (this.classList && this.classList.contains('default-target')) {
+      const card = this.closest('.slice-card');
+      const cy = cyMap[card && card.dataset.zone] ?? 250;
+      return card && card.dataset.dir === 'egress'
+        ? rect(910, cy - 10, 1080, cy + 10)
+        : rect(120, cy - 10, 290, cy + 10);
     }
     return origGB.call(this);
   };
@@ -190,8 +204,9 @@ test('стрелка без вертикального смещения оста
   } finally {
     dom.window.Element.prototype.getBoundingClientRect = origGB;
   }
-  const ing = d.querySelector('#arrows > path[data-dir="ingress"][data-zone="outside"]');
+  // sameNs — вторая строка (i=1): точка входа ay = 200+14+1*(100-28)/2 = 250 == centerY строки → dy=0
+  const ing = d.querySelector('#arrows > path[data-dir="ingress"][data-zone="sameNs"]');
   const dd = ing.getAttribute('d');
-  assert.equal(dd, 'M 300 250 L 500 250', 'dy=0 → прямая горизонталь без дуг');
+  assert.equal(dd, 'M 290 250 L 500 250', 'dy=0 → прямая горизонталь без дуг');
   dom.window.close();
 });
