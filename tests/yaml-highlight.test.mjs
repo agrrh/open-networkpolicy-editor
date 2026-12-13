@@ -104,3 +104,61 @@ test('XSS: пользовательский текст экранируется 
   assert.match(code.innerHTML, /&lt;img|onerror/, 'текст экранирован');
   dom.window.close();
 });
+
+// ===== баг: после обновления страницы подсветка disappearing =====
+
+test('значение восстановлено браузером без input-события: после load подсветка видна', () => {
+  const { dom, d } = setup();
+  const ta = d.querySelector('#yaml-text');
+  ta.focus(); // браузер возвращает фокус полю после обновления страницы
+  ta.value = 'metadata:\n  name: draft\n'; // восстановление формы — без input-события
+  dom.window.dispatchEvent(new dom.window.Event('load'));
+  const code = d.querySelector('#yaml-code-inner');
+  assert.match(code.textContent, /name: draft/, 'подсветка показывает восстановленный текст');
+  assert.deepEqual(gutterLines(d.querySelector('#yaml-gutter-inner')), ['1', '2', '3']);
+  ta.blur();
+  dom.window.close();
+});
+
+test('load без фокуса: значение нормализуется, подсветка совпадает с ним', () => {
+  const { dom, d } = setup();
+  const ta = d.querySelector('#yaml-text');
+  ta.value = 'a: 1\n';
+  dom.window.dispatchEvent(new dom.window.Event('load'));
+  assert.match(ta.value, /apiVersion/, 'значение нормализовано до канонического');
+  assert.equal(d.querySelector('#yaml-code-inner').textContent, ta.value + '\n', 'подсветка совпадает со значением');
+  dom.window.close();
+});
+
+// ===== баг: Enter не сохранял отступ =====
+
+test('Enter в YAML-поле сохраняет отступ строки', () => {
+  const { dom, d } = setup();
+  const ta = d.querySelector('#yaml-text');
+  ta.focus();
+  ta.value = 'metadata:\n  name: x';
+  ta.selectionStart = ta.selectionEnd = ta.value.length;
+  ta.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  assert.equal(ta.value, 'metadata:\n  name: x\n  ', 'новая строка начинается с того же отступа');
+  assert.equal(ta.selectionStart, ta.value.length, 'курсор стоит после отступа');
+  assert.match(d.querySelector('#yaml-code-inner').textContent, /name: x\n  /, 'подсветка обновлена');
+  assert.equal(dom.window.NPE.getState().metadata.name, 'x', 'state применён');
+  ta.blur();
+  dom.window.close();
+});
+
+test('Enter без отступа и с выделением — нативное поведение (значение не трогаем)', () => {
+  const { dom, d } = setup();
+  const ta = d.querySelector('#yaml-text');
+  ta.focus();
+  ta.value = 'metadata:\nname: y\n';
+  ta.selectionStart = ta.selectionEnd = ta.value.length; // строка 'name: y' без отступа
+  ta.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  assert.equal(ta.value, 'metadata:\nname: y\n', 'отступов нет — вставка не выполнялась');
+  ta.value = 'metadata:\n  name: y\n';
+  ta.selectionStart = 3; ta.selectionEnd = 8; // есть выделение
+  ta.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  assert.equal(ta.value, 'metadata:\n  name: y\n', 'при выделении нативное поведение');
+  ta.blur();
+  dom.window.close();
+});

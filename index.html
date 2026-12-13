@@ -951,17 +951,21 @@ function syncYamlPanel() {
   const ta = document.getElementById('yaml-text');
   if (!ta || !state) return;
   // не перезаписываем текст, пока пользователь редактирует его вручную
-  if (document.activeElement === ta) return;
-  const yaml = policyToYaml(state);
-  if (ta.value !== yaml) {
-    ta.value = yaml;
-    renderYamlHighlight();
+  if (document.activeElement !== ta) {
+    const yaml = policyToYaml(state);
+    if (ta.value !== yaml) ta.value = yaml;
+    // значение каноническое (валидное) — ошибку парсинга черновика снимаем
+    const err = document.getElementById('yaml-error');
+    if (err && !err.hidden) { err.textContent = ''; err.hidden = true; }
   }
-  const err = document.getElementById('yaml-error');
-  if (err && !err.hidden) { err.textContent = ''; err.hidden = true; }
+  // слой подсветки ВСЕГДА должен соответствовать содержимому textarea:
+  // после обновления страницы браузер восстанавливает значение поля без input-события
+  renderYamlHighlight();
 }
 
 // ===== подсветка YAML (Prism) и номера строк =====
+let yamlLastRendered = null;
+
 function escapeYamlText(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -972,6 +976,8 @@ function renderYamlHighlight() {
   const gutter = document.getElementById('yaml-gutter-inner');
   if (!ta || !code || !gutter) return;
   const text = ta.value;
+  if (text === yamlLastRendered) return; // идемпотентно: слой уже соответствует
+  yamlLastRendered = text;
   let html;
   try {
     const P = window.Prism;
@@ -1009,7 +1015,7 @@ function bindYamlPanel() {
   if (!ta || yamlPanelBound) return;
   yamlPanelBound = true;
   const err = document.getElementById('yaml-error');
-  ta.addEventListener('input', () => {
+  const applyDraft = () => {
     renderYamlHighlight();
     const r = yamlToPolicy(ta.value);
     if (!r.ok) {
@@ -1020,6 +1026,22 @@ function bindYamlPanel() {
     err.textContent = '';
     err.hidden = true;
     setState(r.policy);
+  };
+  ta.addEventListener('input', applyDraft);
+  ta.addEventListener('keydown', e => {
+    // Enter переносит строку с сохранением отступа текущей строки (поведение редактора кода)
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    const start = ta.selectionStart;
+    const end = ta.selectionEnd;
+    if (typeof start !== 'number' || typeof end !== 'number' || start !== end) return;
+    const text = ta.value;
+    const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+    const indent = /^[ \t]*/.exec(text.slice(lineStart, start))[0];
+    if (!indent) return; // отступа нет — оставляем нативное поведение
+    e.preventDefault();
+    ta.value = text.slice(0, start) + '\n' + indent + text.slice(end);
+    ta.selectionStart = ta.selectionEnd = start + 1 + indent.length;
+    applyDraft();
   });
   ta.addEventListener('scroll', syncYamlScroll);
   ta.addEventListener('blur', () => {
@@ -1779,6 +1801,13 @@ function copyLink() {
   bindYamlPanel();
   bindResizer();
   restoreYamlPanelSize();
+  // браузер может восстановить значение textarea уже после нашего bootstrap
+  // (восстановление состояния формы при обновлении страницы) — пересинхронизируемся;
+  // повторный проход через 300мс покрывает восстановление позже события load
+  window.addEventListener('load', () => {
+    syncYamlPanel();
+    setTimeout(syncYamlPanel, 300);
+  });
   window.addEventListener('resize', () => drawArrows());
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(() => drawArrows());
