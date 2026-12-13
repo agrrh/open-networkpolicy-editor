@@ -366,6 +366,137 @@ function createSamplePolicy() {
 window.NPE.createSamplePolicy = createSamplePolicy;
 window.NPE.normalizePolicy = normalizePolicy;
 window.NPE.validatePolicy = validatePolicy;
+
+// ===== YAML-кодек =====
+function policyToYaml(policy) {
+  return jsyaml.dump(policy);
+}
+
+function yamlToPolicy(text) {
+  let loaded;
+  try {
+    loaded = jsyaml.load(text);
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+  if (!isPlainObject(loaded)) return { ok: false, error: 'expected a YAML mapping' };
+  return normalizePolicy(loaded);
+}
+
+// ===== base64url =====
+function toBase64Url(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(s) {
+  if (typeof s !== 'string') return null;
+  let t = s.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = t.length % 4;
+  if (pad) t += '='.repeat(4 - pad);
+  try {
+    const bin = atob(t);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8').decode(bytes);
+  } catch (e) {
+    return null;
+  }
+}
+
+// ===== URL-синхронизация =====
+function buildShareUrl(baseHref, policy) {
+  const u = new URL(baseHref, location.href);
+  u.searchParams.set('np', toBase64Url(policyToYaml(policy)));
+  return u.toString();
+}
+
+function readPolicyFromSearch(search) {
+  const params = new URLSearchParams(search);
+  const np = params.get('np');
+  if (np === null) return { ok: false, absent: true };
+  const yaml = fromBase64Url(np);
+  if (yaml === null) return { ok: false, error: 'invalid base64' };
+  return yamlToPolicy(yaml);
+}
+
+// ===== состояние и рендер =====
+let state = null;
+let syncTimer = null;
+
+function getState() {
+  return state;
+}
+
+function render() {
+  // тело появится в Task 5
+}
+
+function showBanner(text) {
+  let el = document.getElementById('url-error');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'url-error';
+    document.body.prepend(el);
+  }
+  el.textContent = text;
+  el.hidden = false;
+}
+
+function syncUrlNow() {
+  if (!state) return;
+  try {
+    history.replaceState(null, '', buildShareUrl(location.href, state));
+  } catch (e) {
+    // file:// и прочие opaque origin — молча продолжаем без URL-синхронизации
+  }
+}
+
+function scheduleUrlSync() {
+  if (syncTimer) clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncUrlNow, 300);
+}
+
+function setState(policy) {
+  const r = normalizePolicy(policy);
+  if (r.ok) {
+    state = r.policy;
+  } else {
+    showBanner(`Политика не распознана: ${r.error}`);
+    state = createSamplePolicy();
+  }
+  render();
+  scheduleUrlSync();
+}
+
+window.NPE.policyToYaml = policyToYaml;
+window.NPE.yamlToPolicy = yamlToPolicy;
+window.NPE.toBase64Url = toBase64Url;
+window.NPE.fromBase64Url = fromBase64Url;
+window.NPE.buildShareUrl = buildShareUrl;
+window.NPE.readPolicyFromSearch = readPolicyFromSearch;
+window.NPE.getState = getState;
+window.NPE.setState = setState;
+window.NPE.render = render;
+window.NPE.syncUrlNow = syncUrlNow;
+
+// ===== bootstrap =====
+(function bootstrap() {
+  const r = readPolicyFromSearch(location.search);
+  if (r.ok) {
+    state = r.policy;
+  } else if (r.absent) {
+    state = createSamplePolicy();
+  } else {
+    showBanner(`Не удалось загрузить политику из ссылки: ${r.error}`);
+    state = createSamplePolicy();
+  }
+  render();
+})();
 </script>
 </body>
 </html>
