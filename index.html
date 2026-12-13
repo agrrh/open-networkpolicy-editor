@@ -21,10 +21,13 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .yaml-panel-actions .btn-copy { background: #0f62fe; color: #fff; }
 #diagram { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 48px; min-width: 1100px; flex: 1 0 auto; padding: 0 32px; box-sizing: border-box; }
 #arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.col { display: flex; flex-direction: column; gap: 12px; justify-content: space-between; }
+.col { display: flex; flex-direction: column; }
 /* содержимое боковых колонок притянуто к внешнему краю — у стрелок больше пространства */
 .col[data-dir="ingress"] { align-items: flex-start; }
 .col[data-dir="egress"] { align-items: flex-end; }
+/* распределение элементов в пределах 80% высоты колонки (auto-отступы центрируют полосу);
+   если контенту не хватает 80% — оболочка растёт и блоки занимают 100% и более */
+.col-inner { display: flex; flex-direction: column; gap: 12px; justify-content: space-between; min-height: 80%; width: 100%; max-width: 380px; box-sizing: border-box; margin-top: auto; margin-bottom: auto; }
 .slice-card { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); width: 100%; max-width: 380px; box-sizing: border-box; }
 .slice-card h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 #pod-card { background: #fff; border: 2px solid #0f62fe; border-radius: 8px; padding: 16px; min-width: 220px; align-self: center; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.12); position: relative; }
@@ -698,20 +701,22 @@ function buildColumn(dir) {
   const col = document.createElement('div');
   col.className = 'col';
   col.dataset.dir = dir;
+  const inner = document.createElement('div');
+  inner.className = 'col-inner';
 
   const anyBanner = document.createElement('div');
   anyBanner.className = 'any-banner';
   anyBanner.dataset.dir = dir;
   anyBanner.textContent = 'All traffic';
   anyBanner.hidden = !model.chips.some(c => c.zone === 'any');
-  col.appendChild(anyBanner);
+  inner.appendChild(anyBanner);
 
   const note = document.createElement('div');
   note.className = 'hidden-rules-note';
   note.dataset.dir = dir;
   note.textContent = `rules saved but not applied (${model.hiddenRulesCount})`;
   note.hidden = !(model.mode === 'unrestricted' && model.hiddenRulesCount > 0);
-  col.appendChild(note);
+  inner.appendChild(note);
 
   for (const z of ZONES) {
     const card = document.createElement('div');
@@ -739,8 +744,9 @@ function buildColumn(dir) {
       openRuleModal(dir, { presetZone });
     });
     card.appendChild(addBtn);
-    col.appendChild(card);
+    inner.appendChild(card);
   }
+  col.appendChild(inner);
   return col;
 }
 
