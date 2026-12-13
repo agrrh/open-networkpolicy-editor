@@ -38,12 +38,12 @@ test('тост показывается при копировании', () => {
   dom.window.close();
 });
 
-test('Пример обновляет state и шапку', () => {
+test('Пример обновляет state', () => {
   const { dom, d, NPE } = setup();
-  setVal(dom, d.querySelector('#policy-name'), 'ла-ла');
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 'ла-ла' }, spec: {} }).policy);
   click(dom, d.querySelector('#btn-sample'));
   assert.equal(NPE.getState().metadata.name, 'untitled-policy');
-  assert.equal(d.querySelector('#policy-name').value, 'untitled-policy');
+  assert.match(d.querySelector('#yaml-text').value, /name: untitled-policy/);
   dom.window.close();
 });
 

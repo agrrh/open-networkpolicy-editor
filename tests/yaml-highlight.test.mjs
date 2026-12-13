@@ -76,11 +76,12 @@ test('битый YAML: ошибка парсинга видна, подсвет�
   dom.window.close();
 });
 
-test('изменение state (шапка) → подсветка обновляется', () => {
+test('изменение state → подсветка обновляется', () => {
   const { dom, d } = setup();
-  setVal(d.querySelector('#policy-name'), 'имя-из-шапки');
+  const NPE = dom.window.NPE;
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 'имя-из-state' }, spec: {} }).policy);
   const code = d.querySelector('#yaml-code-inner');
-  assert.match(code.textContent, /имя-из-шапки/);
+  assert.match(code.textContent, /имя-из-state/);
   dom.window.close();
 });
 

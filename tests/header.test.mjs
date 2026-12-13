@@ -17,24 +17,14 @@ function setVal(dom, el, v) {
   el.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 }
 
-test('ввод в шапке обновляет state и не теряет фокус', () => {
-  const { dom, d, NPE } = setup();
-  const input = d.querySelector('#policy-name');
-  assert.ok(input, '#policy-name должен существовать');
-  input.focus();
-  setVal(dom, input, 'новый-имя');
-  assert.equal(NPE.getState().metadata.name, 'новый-имя');
-  assert.equal(d.querySelector('#pod-name').textContent, 'новый-имя');
-  assert.equal(d.activeElement, input);
-  dom.window.close();
-});
-
-test('ввод namespace обновляет state', () => {
-  const { dom, d, NPE } = setup();
-  const input = d.querySelector('#policy-namespace');
-  assert.ok(input, '#policy-namespace должен существовать');
-  setVal(dom, input, 'kube-test');
-  assert.equal(NPE.getState().metadata.namespace, 'kube-test');
+test('в шапке нет полей name/namespace — только заголовок и кнопки', () => {
+  const { dom, d } = setup();
+  assert.equal(d.querySelector('#policy-name'), null, 'поля metadata.name нет');
+  assert.equal(d.querySelector('#policy-namespace'), null, 'поля metadata.namespace нет');
+  const title = d.querySelector('.app-title');
+  assert.ok(title, 'заголовок на месте');
+  assert.equal(title.textContent, 'Редактор NetworkPolicy');
+  assert.ok(d.querySelector('#btn-sample') && d.querySelector('#btn-reset') && d.querySelector('#btn-copy'), 'кнопки на месте');
   dom.window.close();
 });
 
@@ -66,9 +56,9 @@ test('модалка podSelector: битое выражение блокируе
   dom.window.close();
 });
 
-test('шапка инициализируется из примера при bootstrap', () => {
+test('шапка строится один раз при bootstrap', () => {
   const { dom, d } = setup();
-  assert.equal(d.querySelector('#policy-name').value, 'untitled-policy');
-  assert.equal(d.querySelector('#policy-namespace').value, '');
+  assert.equal(d.querySelectorAll('.app-title').length, 1, 'ровно один заголовок');
+  assert.equal(d.querySelectorAll('#app-header').length, 1, 'ровно одна шапка');
   dom.window.close();
 });

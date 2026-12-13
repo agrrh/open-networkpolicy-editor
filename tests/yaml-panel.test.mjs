@@ -32,7 +32,7 @@ test('живой YAML: поле всегда видно и отражает stat
   assert.ok(yaml, 'textarea #yaml-text должна существовать');
   assert.match(yaml.value, /name: untitled-policy/);
   // правка в state видна в YAML
-  setVal(d.querySelector('#policy-name'), 'изменено-имя');
+  dom.window.NPE.setState(dom.window.NPE.normalizePolicy({ metadata: { name: 'изменено-имя' }, spec: {} }).policy);
   assert.match(d.querySelector('#yaml-text').value, /name: изменено-имя/);
   dom.window.close();
 });
@@ -45,8 +45,6 @@ test('живой YAML: правка YAML меняет state и визуализ�
   setVal(yaml, text);
   assert.equal(dom.window.NPE.getState().metadata.name, 'из-yaml');
   assert.equal(d.querySelector('#pod-name').textContent, 'из-yaml');
-  // шапка синхронизируется
-  assert.equal(d.querySelector('#policy-name').value, 'из-yaml');
   dom.window.close();
 });
 
@@ -189,8 +187,8 @@ test('blur с валидным YAML нормализует до канониче
 test('e2e: round-trip через URL сохраняется с живой YAML-панелью', () => {
   const dom = loadApp();
   const H = dom.window.NPE;
-  setVal(dom.window.document.querySelector('#policy-name'), 'roundtrip-2');
-  dom.window.NPE.syncUrlNow();
+  H.setState(H.normalizePolicy({ metadata: { name: 'roundtrip-2' }, spec: {} }).policy);
+  H.syncUrlNow();
   const np = new URL(dom.window.location.href).searchParams.get('np');
   const dom2 = loadApp({ query: '?np=' + encodeURIComponent(np) });
   assert.equal(dom2.window.NPE.getState().metadata.name, 'roundtrip-2');

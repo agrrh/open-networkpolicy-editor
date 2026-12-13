@@ -68,9 +68,6 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 /* Шапка */
 #app-header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #e0e0e0; padding: 12px 16px; margin: -16px -16px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .app-title { margin: 0; margin-right: auto; font-size: 20px; }
-.header-fields { display: flex; gap: 16px; flex-wrap: wrap; }
-.header-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #525252; }
-.header-field input { border: 1px solid #8d8d8d; border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 14px; min-width: 220px; }
 .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .header-actions button { border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-family: inherit; }
 .header-actions .btn-copy { background: #0f62fe; color: #fff; }
@@ -1022,7 +1019,6 @@ function bindYamlPanel() {
     err.textContent = '';
     err.hidden = true;
     setState(r.policy);
-    syncHeaderInputs();
   });
   ta.addEventListener('scroll', syncYamlScroll);
   ta.addEventListener('blur', () => {
@@ -1652,80 +1648,24 @@ function buildHeader() {
     header.id = 'app-header';
     host.prepend(header);
   }
-  if (header.querySelector('#policy-name')) return; // уже построена
+  if (header.querySelector('.app-title')) return; // уже построена
 
   const title = document.createElement('h1');
   title.className = 'app-title';
   title.textContent = 'Редактор NetworkPolicy';
   header.appendChild(title);
 
-  const fields = document.createElement('div');
-  fields.className = 'header-fields';
-
-  const nameLabel = document.createElement('label');
-  nameLabel.className = 'header-field';
-  nameLabel.appendChild(document.createTextNode('metadata.name'));
-  const nameInput = document.createElement('input');
-  nameInput.id = 'policy-name';
-  nameInput.type = 'text';
-  nameInput.placeholder = 'имя политики';
-  nameLabel.appendChild(nameInput);
-  fields.appendChild(nameLabel);
-
-  const nsLabel = document.createElement('label');
-  nsLabel.className = 'header-field';
-  nsLabel.appendChild(document.createTextNode('metadata.namespace'));
-  const nsInput = document.createElement('input');
-  nsInput.id = 'policy-namespace';
-  nsInput.type = 'text';
-  nsInput.placeholder = 'namespace';
-  nsLabel.appendChild(nsInput);
-  fields.appendChild(nsLabel);
-
-  header.appendChild(fields);
-
   const actions = document.createElement('div');
   actions.className = 'header-actions';
   actions.appendChild(makeButton('btn-sample', 'Пример', () => {
     setState(createSamplePolicy());
-    syncHeaderInputs();
   }, 'btn-sample'));
   actions.appendChild(makeButton('btn-reset', 'Сбросить', () => {
     if (window.confirm('Сбросить политику к примеру?')) {
       setState(createSamplePolicy());
-      syncHeaderInputs();
     }
   }, 'btn-reset'));
   actions.appendChild(makeButton('btn-copy', 'Копировать ссылку', copyLink, 'btn-copy'));  header.appendChild(actions);
-
-  nameInput.addEventListener('input', () => {
-    if (!isPlainObject(state.metadata)) state.metadata = {};
-    state.metadata.name = nameInput.value;
-    render();
-    scheduleUrlSync();
-  });
-  nsInput.addEventListener('input', () => {
-    if (!isPlainObject(state.metadata)) state.metadata = {};
-    const meta = state.metadata;
-    const v = nsInput.value;
-    // пересобираем metadata с каноническим порядком ключей (name, namespace, …остальные)
-    const rebuilt = { name: meta.name ?? '' };
-    if (typeof v === 'string' && v !== '') rebuilt.namespace = v;
-    for (const k of Object.keys(meta)) {
-      if (k !== 'name' && k !== 'namespace') rebuilt[k] = meta[k];
-    }
-    state.metadata = rebuilt;
-    render();
-    scheduleUrlSync();
-  });
-}
-
-function syncHeaderInputs() {
-  const nameInput = document.getElementById('policy-name');
-  const nsInput = document.getElementById('policy-namespace');
-  const meta = isPlainObject(state && state.metadata) ? state.metadata : {};
-  if (nameInput) nameInput.value = typeof meta.name === 'string' ? meta.name : '';
-  if (nsInput) nsInput.value = typeof meta.namespace === 'string' ? meta.namespace : '';
 }
 
 // ===== модалка podSelector =====
@@ -1835,7 +1775,6 @@ function copyLink() {
   }
   buildHeader();
   render();
-  syncHeaderInputs();
   bindYamlPanel();
   bindResizer();
   restoreYamlPanelSize();
