@@ -116,6 +116,10 @@ test('CSS: боковое содержимое прижато к внешним 
   assert.ok(css.includes('.col[data-dir="egress"] { align-items: flex-end; }'), 'правая колонка — к правому краю');
   assert.ok(/\.slice-card \{[^}]*max-width: 380px/.test(css), 'карточки ограничены шириной');
   assert.ok(/#diagram \{[^}]*padding: 0 32px/.test(css), 'отступ по краям области визуализации');
+  assert.ok(/#viz \{[^}]*display: flex/.test(css), '#viz — flex-контейнер');
+  assert.ok(/#diagram \{[^}]*flex: 1 0 auto/.test(css), 'диаграмма занимает всю свободную высоту');
+  assert.ok(/\.col \{[^}]*justify-content: space-between/.test(css), 'равномерное распределение элементов колонок по вертикали');
+  assert.ok(/#pod-card \{[^}]*align-self: center/.test(css), 'pod-карточка по вертикали по центру');
   assert.ok(!css.includes('.header-actions'), 'CSS шапочных действий больше нет');
   dom.window.close();
 });
