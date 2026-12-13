@@ -17,10 +17,18 @@ test('дефолтная политика: 6 зон, замки открыты (
   const { dom, d } = setup();
   const cards = d.querySelectorAll('.slice-card');
   assert.equal(cards.length, 6);
-  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="outside"] h3').textContent, 'Outside the cluster');
-  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] h3').textContent, 'In the same Namespace');
-  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] h3').textContent, 'Inside the cluster');
+  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="outside"] h3').textContent, 'Outside cluster');
+  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] h3').textContent, 'In Namespace');
+  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] h3').textContent, 'In Cluster');
   assert.equal(d.querySelectorAll('.chip').length, 0);
+  // шапка: заголовок + кнопка «+ Add rule» в каждой из 6 карточек
+  assert.equal(d.querySelectorAll('.slice-card-head').length, 6);
+  assert.equal(d.querySelector('.slice-card[data-dir="ingress"] .add-rule-btn').textContent, '+ Add rule');
+  // дефолтные цели (порядок зон: outside, sameNs, cluster)
+  assert.deepEqual([...d.querySelectorAll('.slice-card[data-dir="ingress"] .default-target')].map(e => e.textContent),
+    ['Any endpoint', 'Everything in the namespace', 'Everything in the cluster']);
+  assert.deepEqual([...d.querySelectorAll('.slice-card[data-dir="egress"] .default-target')].map(e => e.textContent),
+    ['Any endpoint', 'Everything in the namespace', 'Rest of the traffic', 'Kubernetes DNS']);
   assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-open'), 'замок ingress открыт');
   assert.ok(d.querySelector('.lock-btn[data-dir="egress"]').classList.contains('lock-open'), 'замок egress открыт');
   assert.equal(d.querySelector('#pod-name').textContent, 'untitled-policy');
@@ -38,6 +46,21 @@ test('богатая политика: чипы по зонам', () => {
   assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .chip-label').textContent, 'in NS kube-system pods k8s-app=kube-dns');
   assert.equal(d.querySelector('#pod-name').textContent, 'allow-web-and-dns');
   assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-closed'), 'policyTypes содержит Ingress — замок закрыт');
+  dom.window.close();
+});
+
+test('карточка зоны: шапка (title + «+ Add rule»), чипы сверху, дефолтные цели снизу', () => {
+  const { dom, d, NPE } = setup();
+  seedRich({ d, NPE });
+  // egress-cluster имеет чип (dns) и дефолтные цели
+  const card = d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"]');
+  const head = card.querySelector('.slice-card-head');
+  assert.ok(head, 'есть шапка');
+  assert.equal(head.querySelector('h3').textContent, 'In Cluster');
+  assert.equal(head.querySelector('.add-rule-btn').textContent, '+ Add rule');
+  // порядок детей карточки: шапка, чипы реальных правил, дефолтные цели
+  assert.deepEqual([...card.children].map(c => c.className),
+    ['slice-card-head', 'chip-list', 'default-targets'], 'чипы сверху, дефолтные цели снизу');
   dom.window.close();
 });
 

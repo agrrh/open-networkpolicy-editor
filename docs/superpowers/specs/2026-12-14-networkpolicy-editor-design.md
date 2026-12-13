@@ -30,6 +30,7 @@
     пользователя 2026-12-14: названия зон — «Outside the cluster»,
     «In the same Namespace», «Inside the cluster»). Внутренние комментарии
     в коде и эта документация остаются на русском.
+     *Обновление 2026-12-14: названия зон сокращены — «Outside cluster», «In Namespace», «In Cluster»; в карточке зоны кнопка «+ Правило» переименована в «+ Add rule» и вынесена в шапку к заголовку, снизу добавлен список «дефолтных целей» (см. раздел про карточку zones).*
 
 ## Не-цели
 
@@ -160,6 +161,7 @@ selector = { matchLabels: {k:v}, matchExpressions: [ {key, operator, values} ] }
   определяется позицией (слева — вход/ingress, справа — выход/egress).*
 - Карточка zones: заголовок зоны + список зелёных чипов разрешённого трафика + кнопка
   «+ Правило».
+  *Обновление 2026-12-14: карточка перестроена — шапка (заголовок зоны слева + кнопка «+ Add rule» справа, на одной строке), затем чипы реальных правил (сверху), затем статичный список «дефолтных целей» зоны/направления (снизу). Заголовки зон: «Outside cluster», «In Namespace», «In Cluster». Дефолтные цели — ingress: Outside «Any endpoint», In Namespace «Everything in the namespace», In Cluster «Everything in the cluster»; egress: Outside «Any endpoint», In Namespace «Everything in the namespace», In Cluster «Rest of the traffic» + «Kubernetes DNS». Чипы (✎/✕) сохранены для редактирования реальных правил.*
 - Чип — один peer-item правила (см. классификацию ниже): человекочитаемая подпись,
   кнопки ✎ (редактировать правило) и ✕ (убрать peer-item).
 - Центральная карточка: имя политики (`metadata.name`), namespace, сводка podSelector,
