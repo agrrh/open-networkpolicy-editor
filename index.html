@@ -823,6 +823,29 @@ function buildPodCard() {
   return card;
 }
 
+// ортогональная линия трафика: изгиб под прямым углом со скруглением ~10px;
+// последний участок входит в блок (или выходит из него) перпендикулярно его грани
+// xb — x-координата вертикального участка (локтя), подбирается около края целевого блока
+function elbowPath(x1, y1, x2, y2, xb) {
+  const dy = y2 - y1;
+  if (Math.abs(dy) < 2) return `M ${x1} ${y1} L ${x2} ${y2}`;
+  const sx = Math.sign(x2 - x1);
+  const sy = Math.sign(dy);
+  const lo = Math.min(x1, x2) + 1;
+  const hi = Math.max(x1, x2) - 1;
+  const bx = Math.max(lo, Math.min(xb, hi));
+  const legH = Math.min(Math.abs(bx - x1), Math.abs(x2 - bx));
+  const R = Math.min(10, Math.abs(dy) / 2, legH);
+  if (R < 1) return `M ${x1} ${y1} L ${x2} ${y2}`;
+  const s1 = sx * sy > 0 ? 1 : 0;
+  const s2 = sx * sy > 0 ? 0 : 1;
+  return `M ${x1} ${y1} L ${bx - sx * R} ${y1}` +
+    ` A ${R} ${R} 0 0 ${s1} ${bx} ${y1 + sy * R}` +
+    ` L ${bx} ${y2 - sy * R}` +
+    ` A ${R} ${R} 0 0 ${s2} ${bx + sx * R} ${y2}` +
+    ` L ${x2} ${y2}`;
+}
+
 function drawArrows() {
   const diagram = document.getElementById('diagram');
   if (!diagram) return;
@@ -891,9 +914,14 @@ function drawArrows() {
       }
       if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
       const path = document.createElementNS(SVG_NS, 'path');
-      const mx = (x1 + x2) / 2;
       const st = dirState[dir];
-      path.setAttribute('d', `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`);
+      // локоть (прямой угол ~10px) расположен у края целевого блока:
+      // ingress — слева от левой грани pod, egress — справа от правой; сдвиг по зонам, чтобы вертикальные участки не накладывались
+      const podEdgeX = dir === 'ingress' ? x2 : x1;
+      const side = dir === 'ingress' ? -1 : 1;
+      path.setAttribute('d', elbowPath(x1, y1, x2, y2, podEdgeX + side * (24 + zi * 18)));
+      path.dataset.dir = dir;
+      path.dataset.zone = z.zone;
       path.setAttribute('class', `arrow arrow-${st}`);
       path.setAttribute('marker-end', st === 'deny' ? 'url(#arrow-head-deny)' : 'url(#arrow-head)');
       svg.appendChild(path);
