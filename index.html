@@ -424,6 +424,96 @@ function readPolicyFromSearch(search) {
   return yamlToPolicy(yaml);
 }
 
+// ===== классификация и подписи =====
+function classifyPeer(peer) {
+  if (!isPlainObject(peer)) return 'any';
+  if (Object.keys(peer).length === 0) return 'any';
+  if (isPlainObject(peer.ipBlock)) return 'ipBlock';
+  if (peer.namespaceSelector !== undefined) return 'cluster';
+  return 'sameNs';
+}
+
+function renderLabels(labels) {
+  return Object.entries(labels || {}).map(([k, v]) => `${k}=${v}`).join(', ');
+}
+
+function renderExprs(exprs) {
+  return (exprs || []).map(e => {
+    if (!isPlainObject(e)) return '';
+    if (e.operator === 'Exists' || e.operator === 'DoesNotExist') return `${e.key} ${e.operator}`;
+    return `${e.key} ${e.operator} ${(e.values || []).join(',')}`;
+  }).filter(Boolean).join('; ');
+}
+
+function renderSelector(sel) {
+  const parts = [];
+  if (isPlainObject(sel) && isPlainObject(sel.matchLabels) && Object.keys(sel.matchLabels).length) {
+    parts.push(renderLabels(sel.matchLabels));
+  }
+  if (isPlainObject(sel) && Array.isArray(sel.matchExpressions) && sel.matchExpressions.length) {
+    parts.push(renderExprs(sel.matchExpressions));
+  }
+  return parts.join('; ');
+}
+
+function chipLabel(peer, policyNs) {
+  const zone = classifyPeer(peer);
+  if (zone === 'any') return 'Любой трафик';
+  if (zone === 'ipBlock') {
+    const ib = isPlainObject(peer.ipBlock) ? peer.ipBlock : {};
+    let s = typeof ib.cidr === 'string' ? ib.cidr : '';
+    if (Array.isArray(ib.except) && ib.except.length) s += ` (кроме ${ib.except.join(', ')})`;
+    return s;
+  }
+  if (zone === 'sameNs') {
+    const r = renderSelector(peer.podSelector);
+    return r || `все поды namespace ${policyNs || '(без namespace)'}`;
+  }
+  // cluster
+  const nsSel = isPlainObject(peer.namespaceSelector) ? peer.namespaceSelector : {};
+  const nsName = isPlainObject(nsSel.matchLabels) ? nsSel.matchLabels[NS_NAME_LABEL] : undefined;
+  let nsPart;
+  if (typeof nsName === 'string' && nsName.length) {
+    nsPart = `в NS ${nsName}`;
+  } else {
+    const r = renderSelector(nsSel);
+    nsPart = r ? `в NS ${r}` : 'весь кластер';
+  }
+  const podR = peer.podSelector !== undefined ? renderSelector(peer.podSelector) : '';
+  return podR ? `${nsPart} поды ${podR}` : nsPart;
+}
+
+function columnModel(state, dir) {
+  const spec = isPlainObject(state?.spec) ? state.spec : {};
+  const rules = Array.isArray(dir === 'ingress' ? spec.ingress : spec.egress)
+    ? (dir === 'ingress' ? spec.ingress : spec.egress)
+    : [];
+  const type = dir === 'ingress' ? 'Ingress' : 'Egress';
+  const restricted = Array.isArray(spec.policyTypes) && spec.policyTypes.includes(type);
+  if (!restricted) {
+    return { mode: 'unrestricted', chips: [], denyAll: false, hiddenRulesCount: rules.length };
+  }
+  const peerKey = dir === 'ingress' ? 'from' : 'to';
+  const ns = (isPlainObject(state.metadata) && typeof state.metadata.namespace === 'string') ? state.metadata.namespace : '';
+  const chips = [];
+  rules.forEach((rule, i) => {
+    if (!isPlainObject(rule)) return;
+    const items = Array.isArray(rule[peerKey]) ? rule[peerKey] : [];
+    if (items.length === 0) {
+      chips.push({ ruleIdx: i, itemIdx: -1, peer: undefined, zone: 'any', label: 'Любой трафик' });
+    } else {
+      items.forEach((peer, j) => {
+        chips.push({ ruleIdx: i, itemIdx: j, peer, zone: classifyPeer(peer), label: chipLabel(peer, ns) });
+      });
+    }
+  });
+  return { mode: 'restricted', chips, denyAll: rules.length === 0, hiddenRulesCount: 0 };
+}
+
+window.NPE.classifyPeer = classifyPeer;
+window.NPE.chipLabel = chipLabel;
+window.NPE.columnModel = columnModel;
+
 // ===== состояние и рендер =====
 let state = null;
 let syncTimer = null;
