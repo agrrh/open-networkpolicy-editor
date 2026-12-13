@@ -8,7 +8,11 @@
 /* Структурная раскладка (финальная косметика — Task 9) */
 body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: #f4f4f4; color: #161616; }
 #app { display: flex; flex-direction: column; height: 100vh; }
-#viz { flex: 0 0 60%; overflow: auto; padding: 16px; box-sizing: border-box; }
+#viz { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 16px; box-sizing: border-box; }
+#panel-resizer { flex: 0 0 6px; cursor: row-resize; background: #e0e0e0; position: relative; }
+#panel-resizer:hover, #panel-resizer.active { background: #0f62fe; }
+#panel-resizer::after { content: ''; position: absolute; left: 50%; top: 50%; width: 32px; height: 2px; margin: -1px 0 0 -16px; background: #8a8a8a; }
+#panel-resizer:hover::after, #panel-resizer.active::after { background: #fff; }
 #yaml-panel { flex: 0 0 40%; min-height: 0; display: flex; flex-direction: column; background: #fff; border-top: 1px solid #e0e0e0; padding: 8px 16px 12px; box-sizing: border-box; }
 .yaml-panel-title { font-size: 12px; font-weight: 700; color: #525252; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
 #diagram { position: relative; display: grid; grid-template-columns: 1fr auto 1fr; gap: 16px; min-width: 1100px; align-items: start; }
@@ -85,6 +89,7 @@ path.arrow-deny { stroke: #8a8a8a; stroke-width: 2; fill: none; stroke-dasharray
 <body>
 <div id="app">
   <div id="viz"></div>
+  <div id="panel-resizer" role="separator" aria-orientation="horizontal" aria-label="Изменить размер панели YAML"></div>
   <div id="yaml-panel">
     <div class="yaml-panel-title">YAML</div>
     <textarea id="yaml-text" spellcheck="false" aria-label="YAML политики"></textarea>
@@ -917,6 +922,52 @@ function bindYamlPanel() {
   });
 }
 
+// ===== ресайзер панели YAML =====
+const YAML_PANEL_MIN = 100;
+const VIZ_MIN = 160;
+const SPLIT_STORAGE_KEY = 'npe-yaml-panel-px';
+
+function restoreYamlPanelSize() {
+  const panel = document.getElementById('yaml-panel');
+  if (!panel) return;
+  let px = null;
+  try { px = parseInt(localStorage.getItem(SPLIT_STORAGE_KEY), 10); } catch (e) { /* file:// и приватный режим */ }
+  if (Number.isFinite(px) && px > 0) panel.style.flex = `0 0 ${px}px`;
+}
+
+function bindResizer() {
+  const rz = document.getElementById('panel-resizer');
+  const panel = document.getElementById('yaml-panel');
+  if (!rz || !panel) return;
+  let dragging = false;
+
+  rz.addEventListener('mousedown', e => {
+    e.preventDefault();
+    dragging = true;
+    rz.classList.add('active');
+    document.body.style.userSelect = 'none';
+  });
+
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const h = window.innerHeight - e.clientY;
+    const max = Math.max(YAML_PANEL_MIN, window.innerHeight - VIZ_MIN);
+    const clamped = Math.min(max, Math.max(YAML_PANEL_MIN, h));
+    panel.style.flex = `0 0 ${clamped}px`;
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    rz.classList.remove('active');
+    document.body.style.userSelect = '';
+    const m = /(\d+)px/.exec(panel.style.flex || '');
+    if (m) {
+      try { localStorage.setItem(SPLIT_STORAGE_KEY, m[1]); } catch (e) { /* молча */ }
+    }
+  });
+}
+
 window.NPE.policyToYaml = policyToYaml;
 window.NPE.yamlToPolicy = yamlToPolicy;
 window.NPE.toBase64Url = toBase64Url;
@@ -1677,6 +1728,8 @@ function copyLink() {
   render();
   syncHeaderInputs();
   bindYamlPanel();
+  bindResizer();
+  restoreYamlPanelSize();
   window.addEventListener('resize', () => drawArrows());
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(() => drawArrows());
