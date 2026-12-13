@@ -55,6 +55,12 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .peer-ipblock { display: flex; flex-direction: column; gap: 4px; }
 #url-error { background: #fff1f1; color: #da1e28; padding: 10px 16px; }
 #url-error[hidden] { display: none; }
+/* Шапка */
+#app-header { background: #fff; border-bottom: 1px solid #e0e0e0; padding: 12px 16px; margin: -16px -16px 16px; }
+.app-title { margin: 0 0 10px; font-size: 20px; }
+.header-fields { display: flex; gap: 16px; flex-wrap: wrap; }
+.header-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #525252; }
+.header-field input { border: 1px solid #8d8d8d; border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 14px; min-width: 220px; }
 </style>
 </head>
 <body>
@@ -720,7 +726,7 @@ function buildPodCard() {
   selBtn.id = 'pod-selector-summary';
   selBtn.type = 'button';
   selBtn.textContent = podSelectorSummary();
-  selBtn.addEventListener('click', () => { /* Task 7 */ });
+  selBtn.addEventListener('click', () => openSelectorModal());
   card.appendChild(selBtn);
 
   const toggles = document.createElement('div');
@@ -1419,6 +1425,138 @@ function openRuleModal(dir, opts = {}) {
   overlay.classList.add('open');
 }
 
+// ===== шапка =====
+function buildHeader() {
+  const app = document.getElementById('app');
+  if (!app) return;
+  let header = document.getElementById('app-header');
+  if (!header) {
+    header = document.createElement('div');
+    header.id = 'app-header';
+    app.prepend(header);
+  }
+  if (header.querySelector('#policy-name')) return; // уже построена
+
+  const title = document.createElement('h1');
+  title.className = 'app-title';
+  title.textContent = 'Редактор NetworkPolicy';
+  header.appendChild(title);
+
+  const fields = document.createElement('div');
+  fields.className = 'header-fields';
+
+  const nameLabel = document.createElement('label');
+  nameLabel.className = 'header-field';
+  nameLabel.appendChild(document.createTextNode('metadata.name'));
+  const nameInput = document.createElement('input');
+  nameInput.id = 'policy-name';
+  nameInput.type = 'text';
+  nameInput.placeholder = 'имя политики';
+  nameLabel.appendChild(nameInput);
+  fields.appendChild(nameLabel);
+
+  const nsLabel = document.createElement('label');
+  nsLabel.className = 'header-field';
+  nsLabel.appendChild(document.createTextNode('metadata.namespace'));
+  const nsInput = document.createElement('input');
+  nsInput.id = 'policy-namespace';
+  nsInput.type = 'text';
+  nsInput.placeholder = 'namespace';
+  nsLabel.appendChild(nsInput);
+  fields.appendChild(nsLabel);
+
+  header.appendChild(fields);
+
+  nameInput.addEventListener('input', () => {
+    if (!isPlainObject(state.metadata)) state.metadata = {};
+    state.metadata.name = nameInput.value;
+    render();
+    scheduleUrlSync();
+  });
+  nsInput.addEventListener('input', () => {
+    if (!isPlainObject(state.metadata)) state.metadata = {};
+    state.metadata.namespace = nsInput.value;
+    render();
+    scheduleUrlSync();
+  });
+}
+
+function syncHeaderInputs() {
+  const nameInput = document.getElementById('policy-name');
+  const nsInput = document.getElementById('policy-namespace');
+  const meta = isPlainObject(state && state.metadata) ? state.metadata : {};
+  if (nameInput) nameInput.value = typeof meta.name === 'string' ? meta.name : '';
+  if (nsInput) nsInput.value = typeof meta.namespace === 'string' ? meta.namespace : '';
+}
+
+// ===== модалка podSelector =====
+function ensureSelectorModal() {
+  let m = document.getElementById('modal-selector');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'modal-selector';
+    m.className = 'modal-overlay';
+    m.addEventListener('click', e => { if (e.target === m) closeSelectorModal(); });
+    document.body.appendChild(m);
+  }
+  return m;
+}
+
+function closeSelectorModal() {
+  const m = document.getElementById('modal-selector');
+  if (m) m.classList.remove('open');
+}
+
+function openSelectorModal() {
+  const draft = deepCopy((isPlainObject(state.spec) && isPlainObject(state.spec.podSelector)) ? state.spec.podSelector : {}) || {};
+  const overlay = ensureSelectorModal();
+  overlay.innerHTML = '';
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+
+  const title = document.createElement('div');
+  title.className = 'modal-title';
+  title.textContent = 'Селектор пода (podSelector)';
+  panel.appendChild(title);
+
+  const errorsBox = document.createElement('div');
+  errorsBox.className = 'modal-errors';
+  panel.appendChild(errorsBox);
+
+  const labelsBox = document.createElement('div');
+  labelsBox.className = 'peer-labels';
+  const exprsBox = document.createElement('div');
+  exprsBox.className = 'peer-exprs';
+  buildLabelsEditor(labelsBox, draft.matchLabels, obj => { draft.matchLabels = obj; });
+  buildExprsEditor(exprsBox, draft.matchExpressions, arr => { draft.matchExpressions = arr; });
+  panel.appendChild(labelsBox);
+  panel.appendChild(exprsBox);
+
+  const footer = document.createElement('div');
+  footer.className = 'modal-footer';
+  footer.appendChild(makeButton('btn-cancel', 'Отмена', closeSelectorModal));
+  footer.appendChild(makeButton('btn-apply', 'Применить', () => {
+    const sel = cleanSelector(draft);
+    const probe = deepCopy(state);
+    if (!isPlainObject(probe.spec)) probe.spec = {};
+    probe.spec.podSelector = sel;
+    const errors = validatePolicy(probe);
+    if (errors.length) {
+      errorsBox.textContent = errors.join('; ');
+      return;
+    }
+    errorsBox.textContent = '';
+    if (!isPlainObject(state.spec)) state.spec = {};
+    state.spec.podSelector = sel;
+    setState(state);
+    closeSelectorModal();
+  }));
+  panel.appendChild(footer);
+
+  overlay.appendChild(panel);
+  overlay.classList.add('open');
+}
+
 // ===== bootstrap =====
 (function bootstrap() {
   const r = readPolicyFromSearch(location.search);
@@ -1430,7 +1568,9 @@ function openRuleModal(dir, opts = {}) {
     showBanner(`Не удалось загрузить политику из ссылки: ${r.error}`);
     state = createSamplePolicy();
   }
+  buildHeader();
   render();
+  syncHeaderInputs();
   window.addEventListener('resize', () => drawArrows());
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(() => drawArrows());
