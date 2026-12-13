@@ -61,6 +61,14 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .header-fields { display: flex; gap: 16px; flex-wrap: wrap; }
 .header-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #525252; }
 .header-field input { border: 1px solid #8d8d8d; border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 14px; min-width: 220px; }
+.header-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.header-actions button { border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-family: inherit; }
+.header-actions .btn-copy { background: #0f62fe; color: #fff; }
+#yaml-text { width: 100%; box-sizing: border-box; font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace; font-size: 13px; border: 1px solid #8d8d8d; border-radius: 4px; padding: 8px; resize: vertical; }
+.yaml-error { color: #da1e28; font-size: 13px; margin-top: 6px; white-space: pre-wrap; }
+.yaml-error:empty { margin: 0; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: #161616; color: #fff; padding: 10px 18px; border-radius: 4px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 200; }
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 </style>
 </head>
 <body>
@@ -883,9 +891,10 @@ function deepCopy(v) {
   return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
 }
 
-function makeButton(cls, text, onClick) {
+function makeButton(cls, text, onClick, id) {
   const b = document.createElement('button');
   b.className = cls;
+  if (id) b.id = id;
   b.type = 'button';
   b.textContent = text;
   if (onClick) b.addEventListener('click', onClick);
@@ -1467,6 +1476,22 @@ function buildHeader() {
 
   header.appendChild(fields);
 
+  const actions = document.createElement('div');
+  actions.className = 'header-actions';
+  actions.appendChild(makeButton('btn-sample', 'Пример', () => {
+    setState(createSamplePolicy());
+    syncHeaderInputs();
+  }, 'btn-sample'));
+  actions.appendChild(makeButton('btn-reset', 'Сбросить', () => {
+    if (window.confirm('Сбросить политику к примеру?')) {
+      setState(createSamplePolicy());
+      syncHeaderInputs();
+    }
+  }, 'btn-reset'));
+  actions.appendChild(makeButton('btn-yaml', 'YAML', openYamlModal, 'btn-yaml'));
+  actions.appendChild(makeButton('btn-copy', 'Копировать ссылку', copyLink, 'btn-copy'));
+  header.appendChild(actions);
+
   nameInput.addEventListener('input', () => {
     if (!isPlainObject(state.metadata)) state.metadata = {};
     state.metadata.name = nameInput.value;
@@ -1555,6 +1580,91 @@ function openSelectorModal() {
 
   overlay.appendChild(panel);
   overlay.classList.add('open');
+}
+
+// ===== YAML-модалка, копирование ссылки, тост =====
+let toastTimer = null;
+
+function showToast(text) {
+  let toast = document.getElementById('toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'toast';
+    document.body.appendChild(toast);
+  }
+  toast.textContent = text;
+  toast.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 2500);
+}
+
+function ensureYamlModal() {
+  let m = document.getElementById('modal-yaml');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'modal-yaml';
+    m.className = 'modal-overlay';
+    m.addEventListener('click', e => { if (e.target === m) closeYamlModal(); });
+    document.body.appendChild(m);
+  }
+  return m;
+}
+
+function closeYamlModal() {
+  const m = document.getElementById('modal-yaml');
+  if (m) m.classList.remove('open');
+}
+
+function openYamlModal() {
+  const overlay = ensureYamlModal();
+  overlay.innerHTML = '';
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+
+  const title = document.createElement('div');
+  title.className = 'modal-title';
+  title.textContent = 'YAML';
+  panel.appendChild(title);
+
+  const ta = document.createElement('textarea');
+  ta.id = 'yaml-text';
+  ta.rows = 18;
+  ta.value = policyToYaml(getState());
+  panel.appendChild(ta);
+
+  const err = document.createElement('div');
+  err.id = 'yaml-error';
+  err.className = 'yaml-error';
+  panel.appendChild(err);
+
+  const footer = document.createElement('div');
+  footer.className = 'modal-footer';
+  footer.appendChild(makeButton('btn-cancel', 'Отмена', closeYamlModal));
+  footer.appendChild(makeButton('btn-apply', 'Применить', () => {
+    const r = yamlToPolicy(ta.value);
+    if (!r.ok) {
+      err.textContent = r.error;
+      return;
+    }
+    err.textContent = '';
+    setState(r.policy);
+    syncHeaderInputs();
+    closeYamlModal();
+  }));
+  panel.appendChild(footer);
+
+  overlay.appendChild(panel);
+  overlay.classList.add('open');
+}
+
+function copyLink() {
+  const url = buildShareUrl(location.href, getState());
+  if (navigator.clipboard?.writeText) {
+    Promise.resolve(navigator.clipboard.writeText(url)).catch(() => {});
+  } else if (typeof window.prompt === 'function') {
+    window.prompt('Скопируйте ссылку:', url);
+  }
+  showToast('Ссылка скопирована');
 }
 
 // ===== bootstrap =====
