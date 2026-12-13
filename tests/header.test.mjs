@@ -17,14 +17,20 @@ function setVal(dom, el, v) {
   el.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 }
 
-test('в шапке нет полей name/namespace — только заголовок и кнопки', () => {
+test('в шапке только заголовок; кнопки действий — в YAML-секции', () => {
   const { dom, d } = setup();
   assert.equal(d.querySelector('#policy-name'), null, 'поля metadata.name нет');
   assert.equal(d.querySelector('#policy-namespace'), null, 'поля metadata.namespace нет');
   const title = d.querySelector('.app-title');
   assert.ok(title, 'заголовок на месте');
   assert.equal(title.textContent, 'NetworkPolicy Editor');
-  assert.ok(d.querySelector('#btn-sample') && d.querySelector('#btn-reset') && d.querySelector('#btn-copy'), 'кнопки на месте');
+  assert.equal(d.querySelector('#app-header .header-actions'), null, 'в шапке нет контейнера с кнопками');
+  assert.equal(d.querySelector('#btn-sample'), null, 'кнопка Example убрана');
+  for (const id of ['btn-reset', 'btn-copy', 'btn-download']) {
+    const el = d.querySelector('#' + id);
+    assert.ok(el, id + ' существует');
+    assert.ok(el.closest('#yaml-panel'), id + ' внутри YAML-секции');
+  }
   dom.window.close();
 });
 
@@ -60,5 +66,6 @@ test('шапка строится один раз при bootstrap', () => {
   const { dom, d } = setup();
   assert.equal(d.querySelectorAll('.app-title').length, 1, 'ровно один заголовок');
   assert.equal(d.querySelectorAll('#app-header').length, 1, 'ровно одна шапка');
+  assert.equal(d.querySelectorAll('#yaml-actions button').length, 3, 'ровно три кнопки в YAML-секции');
   dom.window.close();
 });

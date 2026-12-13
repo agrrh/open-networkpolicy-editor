@@ -14,12 +14,19 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 #panel-resizer::after { content: ''; position: absolute; left: 50%; top: 50%; width: 32px; height: 2px; margin: -1px 0 0 -16px; background: #8a8a8a; }
 #panel-resizer:hover::after, #panel-resizer.active::after { background: #fff; }
 #yaml-panel { flex: 0 0 40%; min-height: 0; display: flex; flex-direction: column; background: #fff; border-top: 1px solid #e0e0e0; padding: 8px 16px 12px; box-sizing: border-box; }
-.yaml-panel-title { font-size: 12px; font-weight: 700; color: #525252; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
-#diagram { position: relative; display: grid; grid-template-columns: minmax(0, 380px) auto minmax(0, 380px); justify-content: center; gap: 48px; min-width: 1100px; align-items: start; }
+.yaml-panel-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.yaml-panel-title { font-size: 12px; font-weight: 700; color: #525252; text-transform: uppercase; letter-spacing: .04em; }
+.yaml-panel-actions { display: flex; gap: 8px; margin-left: auto; }
+.yaml-panel-actions button { border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-family: inherit; font-size: 13px; }
+.yaml-panel-actions .btn-copy { background: #0f62fe; color: #fff; }
+#diagram { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 48px; min-width: 1100px; align-items: start; }
 #arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .col { display: flex; flex-direction: column; gap: 12px; }
+/* содержимое боковых колонок притянуто к внешнему краю — у стрелок больше пространства */
+.col[data-dir="ingress"] { align-items: flex-start; }
+.col[data-dir="egress"] { align-items: flex-end; }
 .col h2 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
-.slice-card { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.slice-card { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); width: 100%; max-width: 380px; box-sizing: border-box; }
 .slice-card h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
 #pod-card { background: #fff; border: 2px solid #0f62fe; border-radius: 8px; padding: 16px; min-width: 220px; align-self: center; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 #pod-name { font-weight: 700; }
@@ -67,10 +74,7 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 #url-error[hidden] { display: none; }
 /* Шапка */
 #app-header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #e0e0e0; padding: 12px 16px; margin: -16px -16px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-.app-title { margin: 0; margin-right: auto; font-size: 20px; }
-.header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.header-actions button { border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-family: inherit; }
-.header-actions .btn-copy { background: #0f62fe; color: #fff; }
+.app-title { margin: 0; font-size: 20px; }
 /* YAML-редактор: textarea-оверлей поверх подсвеченного pre + gutter с номерами строк */
 #yaml-editor { flex: 1; min-height: 0; display: flex; border: 1px solid #8d8d8d; border-radius: 4px; background: #fff; overflow: hidden; }
 #yaml-gutter { flex: 0 0 auto; overflow: hidden; background: #f4f4f4; border-right: 1px solid #e0e0e0; user-select: none; }
@@ -108,7 +112,10 @@ path.arrow-deny { stroke: #da1e28; stroke-width: 2; fill: none; stroke-dasharray
   <div id="viz"></div>
   <div id="panel-resizer" role="separator" aria-orientation="horizontal" aria-label="Resize YAML panel"></div>
   <div id="yaml-panel">
-    <div class="yaml-panel-title">YAML</div>
+    <div class="yaml-panel-head">
+      <div class="yaml-panel-title">YAML</div>
+      <div class="yaml-panel-actions" id="yaml-actions"></div>
+    </div>
     <div id="yaml-editor">
       <div id="yaml-gutter" aria-hidden="true"><div id="yaml-gutter-inner"></div></div>
       <div id="yaml-code">
@@ -1677,18 +1684,19 @@ function buildHeader() {
   title.className = 'app-title';
   title.textContent = 'NetworkPolicy Editor';
   header.appendChild(title);
+}
 
-  const actions = document.createElement('div');
-  actions.className = 'header-actions';
-  actions.appendChild(makeButton('btn-sample', 'Example', () => {
-    setState(createSamplePolicy());
-  }, 'btn-sample'));
-  actions.appendChild(makeButton('btn-reset', 'Reset', () => {
+// кнопки действий перенесены в секцию YAML; Example убрана по запросу пользователя
+function buildYamlActions() {
+  const host = document.getElementById('yaml-actions');
+  if (!host || host.children.length) return;
+  host.appendChild(makeButton('btn-reset', 'Reset', () => {
     if (window.confirm('Reset the policy to the example?')) {
       setState(createSamplePolicy());
     }
   }, 'btn-reset'));
-  actions.appendChild(makeButton('btn-copy', 'Copy link', copyLink, 'btn-copy'));  header.appendChild(actions);
+  host.appendChild(makeButton('btn-copy', 'Copy link', copyLink, 'btn-copy'));
+  host.appendChild(makeButton('btn-download', 'Download', downloadPolicy, 'btn-download'));
 }
 
 // ===== модалка podSelector =====
@@ -1785,6 +1793,24 @@ function copyLink() {
   showToast('Link copied');
 }
 
+// Download: выгрузка текущей политики (YAML из панели) файлом
+function downloadPolicy() {
+  const ta = document.getElementById('yaml-text');
+  const yaml = (ta && ta.value) ? ta.value : policyToYaml(state);
+  const raw = (state && state.metadata && typeof state.metadata.name === 'string') ? state.metadata.name.trim() : '';
+  const safe = raw.replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '');
+  const filename = `${safe || 'network-policy'}.yaml`;
+  const blob = new Blob([yaml], { type: 'text/yaml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 // ===== bootstrap =====
 (function bootstrap() {
   const r = readPolicyFromSearch(location.search);
@@ -1797,6 +1823,7 @@ function copyLink() {
     state = createSamplePolicy();
   }
   buildHeader();
+  buildYamlActions();
   render();
   bindYamlPanel();
   bindResizer();

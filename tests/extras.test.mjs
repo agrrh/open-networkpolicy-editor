@@ -38,15 +38,6 @@ test('тост показывается при копировании', () => {
   dom.window.close();
 });
 
-test('Пример обновляет state', () => {
-  const { dom, d, NPE } = setup();
-  NPE.setState(NPE.normalizePolicy({ metadata: { name: 'ла-ла' }, spec: {} }).policy);
-  click(dom, d.querySelector('#btn-sample'));
-  assert.equal(NPE.getState().metadata.name, 'untitled-policy');
-  assert.match(d.querySelector('#yaml-text').value, /name: untitled-policy/);
-  dom.window.close();
-});
-
 test('сброс с подтверждением и без', () => {
   const { dom, d, NPE } = setup();
   NPE.setState(NPE.normalizePolicy({ metadata: { name: 'временная' }, spec: {} }).policy);
@@ -56,5 +47,74 @@ test('сброс с подтверждением и без', () => {
   dom.window.confirm = () => true;
   click(dom, d.querySelector('#btn-reset'));
   assert.equal(NPE.getState().metadata.name, 'untitled-policy');
+  dom.window.close();
+});
+
+// ===== Download =====
+
+function stubDownload(dom) {
+  const captured = { blob: null, anchor: null };
+  dom.window.URL.createObjectURL = b => { captured.blob = b; return 'blob:mock'; };
+  dom.window.URL.revokeObjectURL = () => {};
+  const origClick = dom.window.HTMLAnchorElement.prototype.click;
+  dom.window.HTMLAnchorElement.prototype.click = function () {
+    captured.anchor = { download: this.download, href: this.href };
+  };
+  return { captured, restore: () => { dom.window.HTMLAnchorElement.prototype.click = origClick; } };
+}
+
+test('Download: инициализирует загрузку файла с текущим YAML', async () => {
+  const { dom, d } = setup();
+  const stub = stubDownload(dom);
+  try {
+    click(dom, d.querySelector('#btn-download'));
+  } finally {
+    stub.restore();
+  }
+  assert.ok(stub.captured.anchor, 'создан якорь и клик выполнен');
+  assert.equal(stub.captured.anchor.download, 'untitled-policy.yaml', 'имя файла из metadata.name');
+  assert.equal(stub.captured.anchor.href, 'blob:mock', 'href — object URL');
+  assert.ok(stub.captured.blob instanceof dom.window.Blob, 'Blob создан');
+  const text = await stub.captured.blob.text();
+  assert.equal(text, d.querySelector('#yaml-text').value, 'содержимое — текущий YAML из панели');
+  dom.window.close();
+});
+
+test('Download: имя политики с небезопасными символами очищается', () => {
+  const { dom, d, NPE } = setup();
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 'my/policy v2' }, spec: {} }).policy);
+  const stub = stubDownload(dom);
+  try {
+    click(dom, d.querySelector('#btn-download'));
+  } finally {
+    stub.restore();
+  }
+  assert.equal(stub.captured.anchor.download, 'my-policy-v2.yaml');
+  dom.window.close();
+});
+
+test('Download: без имени — fallback network-policy.yaml', () => {
+  const { dom, d, NPE } = setup();
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: '' }, spec: {} }).policy);
+  const stub = stubDownload(dom);
+  try {
+    click(dom, d.querySelector('#btn-download'));
+  } finally {
+    stub.restore();
+  }
+  assert.equal(stub.captured.anchor.download, 'network-policy.yaml');
+  dom.window.close();
+});
+
+// ===== геометрия диаграммы (CSS) =====
+
+test('CSS: боковое содержимое прижато к внешним краям, треки растягиваются', () => {
+  const { dom, d } = setup();
+  const css = [...d.querySelectorAll('style')].map(s => s.textContent).join('\n');
+  assert.ok(css.includes('grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)'), 'боковые треки 1fr');
+  assert.ok(css.includes('.col[data-dir="ingress"] { align-items: flex-start; }'), 'левая колонка — к левому краю');
+  assert.ok(css.includes('.col[data-dir="egress"] { align-items: flex-end; }'), 'правая колонка — к правому краю');
+  assert.ok(/\.slice-card \{[^}]*max-width: 380px/.test(css), 'карточки ограничены шириной');
+  assert.ok(!css.includes('.header-actions'), 'CSS шапочных действий больше нет');
   dom.window.close();
 });
