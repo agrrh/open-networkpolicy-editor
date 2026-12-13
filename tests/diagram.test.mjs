@@ -24,8 +24,8 @@ test('дефолтная политика: 6 зон, замки открыты (
   assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-open'), 'замок ingress открыт');
   assert.ok(d.querySelector('.lock-btn[data-dir="egress"]').classList.contains('lock-open'), 'замок egress открыт');
   assert.equal(d.querySelector('#pod-name').textContent, 'untitled-policy');
-  assert.equal(d.querySelector('#ptype-ingress').checked, false);
-  assert.equal(d.querySelector('#ptype-egress').checked, false);
+  assert.equal(d.querySelector('#ptype-ingress'), null, 'чекбоксов больше нет');
+  assert.equal(d.querySelector('#ptype-egress'), null, 'чекбоксов больше нет');
   dom.window.close();
 });
 
@@ -37,7 +37,7 @@ test('богатая политика: чипы по зонам', () => {
   assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-label').textContent, 'role=frontend');
   assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .chip-label').textContent, 'in NS kube-system pods k8s-app=kube-dns');
   assert.equal(d.querySelector('#pod-name').textContent, 'allow-web-and-dns');
-  assert.equal(d.querySelector('#ptype-ingress').checked, true);
+  assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-closed'), 'policyTypes содержит Ingress — замок закрыт');
   dom.window.close();
 });
 
@@ -59,19 +59,16 @@ test('маркеры стрелок: разрешение — зелёный, з
   dom.window.close();
 });
 
-test('снятие policyTypes: замок открывается, пометка, правила остаются', () => {
+test('снятие policyTypes через замок: замок открывается, пометка, правила остаются', () => {
   const { dom, window, d, NPE } = setup();
   seedRich({ d, NPE });
   assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-closed'), 'policyTypes содержит Ingress — замок закрыт');
-  const cb = d.querySelector('#ptype-ingress');
-  cb.checked = false;
-  cb.dispatchEvent(new window.Event('change', { bubbles: true }));
+  d.querySelector('.lock-btn[data-dir="ingress"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   assert.equal(NPE.getState().spec.ingress.length, 2);
   assert.ok(!NPE.getState().spec.policyTypes.includes('Ingress'));
   assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-open'), 'замок ingress открыт');
   assert.match(d.querySelector('.hidden-rules-note[data-dir="ingress"]').textContent, /\(2\)/);
-  cb.checked = true;
-  cb.dispatchEvent(new window.Event('change', { bubbles: true }));
+  d.querySelector('.lock-btn[data-dir="ingress"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   assert.equal(d.querySelectorAll('.slice-card[data-dir="ingress"] .chip').length, 2);
   dom.window.close();
 });
@@ -93,7 +90,7 @@ test('клик по замку тогглает policyType: визуализац
   assert.ok(NPE.getState().spec.policyTypes.includes('Ingress'), 'Ingress добавлен в policyTypes');
   assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-closed'), 'замок закрыт');
   assert.match(d.querySelector('#yaml-text').value, /- Ingress/, 'YAML обновлён');
-  assert.equal(d.querySelector('#ptype-ingress').checked, true, 'чекбокс синхронизирован');
+  assert.equal(d.querySelector('#ptype-ingress'), null, 'чекбоксов больше нет — тоггл только замками');
   d.querySelector('.lock-btn[data-dir="ingress"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   assert.ok(!NPE.getState().spec.policyTypes.includes('Ingress'), 'Ingress убран из policyTypes');
   assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-open'), 'замок снова открыт');

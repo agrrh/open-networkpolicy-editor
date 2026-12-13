@@ -47,7 +47,6 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .lock-btn:hover { box-shadow: 0 0 0 3px rgba(22, 22, 22, .08); }
 .any-banner { padding: 6px 8px; border-radius: 4px; background: #defbe6; color: #0e6027; font-weight: 600; }
 .hidden-rules-note { color: #525252; font-size: 12px; }
-.ptype-toggles { display: flex; gap: 12px; justify-content: center; margin-top: 10px; }
 /* Модалки */
 .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(22,22,22,.45); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
 .modal-overlay.open { display: flex; }
@@ -815,20 +814,6 @@ function buildPodCard() {
   selBtn.addEventListener('click', () => openSelectorModal());
   card.appendChild(selBtn);
 
-  const toggles = document.createElement('div');
-  toggles.className = 'ptype-toggles';
-  for (const t of POLICY_TYPES) {
-    const lbl = document.createElement('label');
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.id = t === 'Ingress' ? 'ptype-ingress' : 'ptype-egress';
-    cb.checked = Array.isArray(state.spec.policyTypes) && state.spec.policyTypes.includes(t);
-    cb.addEventListener('change', () => togglePolicyType(t, cb.checked));
-    lbl.appendChild(cb);
-    lbl.appendChild(document.createTextNode(t));
-    toggles.appendChild(lbl);
-  }
-  card.appendChild(toggles);
   return card;
 }
 

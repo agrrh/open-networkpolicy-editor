@@ -60,11 +60,10 @@ test('e2e: round-trip политики через URL (syncUrlNow)', () => {
   dom.window.close();
 });
 
-test('e2e: снятие policyTypes сохраняет правила в state', () => {
+test('e2e: снятие policyTypes замком сохраняет правила в state', () => {
   const { dom, d, NPE } = loadSmoke();
-  const cb = d.querySelector('#ptype-egress');
-  cb.checked = false;
-  cb.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  assert.ok(d.querySelector('.lock-btn[data-dir="egress"]').classList.contains('lock-closed'), 'Egress в policyTypes — замок закрыт');
+  d.querySelector('.lock-btn[data-dir="egress"]').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
   assert.ok(d.querySelector('.lock-btn[data-dir="egress"]').classList.contains('lock-open'), 'замок egress открыт');
   assert.equal(NPE.getState().spec.egress.length, 2);
   dom.window.close();
