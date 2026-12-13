@@ -27,6 +27,34 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .any-banner { padding: 6px 8px; border-radius: 4px; background: #defbe6; color: #0e6027; font-weight: 600; }
 .hidden-rules-note { color: #525252; font-size: 12px; }
 .ptype-toggles { display: flex; gap: 12px; justify-content: center; margin-top: 10px; }
+/* Модалки */
+.modal-overlay { display: none; position: fixed; inset: 0; background: rgba(22,22,22,.45); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
+.modal-overlay.open { display: flex; }
+.panel { background: #fff; border-radius: 8px; padding: 20px; width: 100%; max-width: 640px; max-height: 88vh; overflow: auto; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.modal-title { font-size: 18px; font-weight: 700; margin-bottom: 12px; }
+.modal-errors { color: #da1e28; font-size: 13px; margin-bottom: 8px; white-space: pre-wrap; }
+.modal-errors:empty { margin: 0; }
+.panel h4 { margin: 16px 0 8px; font-size: 14px; }
+.modal-footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+.modal-footer button { border-radius: 4px; padding: 8px 14px; cursor: pointer; border: 1px solid transparent; font-family: inherit; }
+.btn-apply { background: #0f62fe; color: #fff; }
+.btn-cancel { background: transparent; border-color: #0f62fe !important; color: #0f62fe; }
+.btn-del-rule { background: transparent; border-color: #da1e28 !important; color: #da1e28; margin-right: auto; }
+.btn-add-peer, .btn-add-port, .btn-add-expr, .btn-add-except { background: transparent; border: 1px dashed #0f62fe; color: #0f62fe; border-radius: 4px; padding: 4px 10px; cursor: pointer; margin-top: 8px; }
+.peer-item { border: 1px solid #e0e0e0; border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+.peer-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.peer-head select { flex: 1; }
+.peer-del, .label-del, .expr-del, .except-del, .port-del { border: none; background: transparent; color: #da1e28; cursor: pointer; }
+.label-row, .expr-row, .peer-except-row { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.label-row input, .expr-row input, .peer-except-row input { flex: 1; min-width: 0; }
+.peer-labels, .peer-exprs { margin: 6px 0; }
+.ports-section { margin-top: 16px; }
+.ports-rows { margin-top: 8px; }
+.port-row { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.port-row input, .port-row select { min-width: 0; }
+.peer-ipblock { display: flex; flex-direction: column; gap: 4px; }
+#url-error { background: #fff1f1; color: #da1e28; padding: 10px 16px; }
+#url-error[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -582,7 +610,9 @@ function buildChip(dir, chip) {
   editBtn.type = 'button';
   editBtn.textContent = '✎';
   editBtn.setAttribute('aria-label', 'Изменить правило');
-  editBtn.addEventListener('click', () => { /* Task 6 */ });
+  editBtn.dataset.ruleIdx = String(chip.ruleIdx);
+  editBtn.dataset.itemIdx = String(chip.itemIdx);
+  editBtn.addEventListener('click', () => openRuleModal(dir, { ruleIdx: chip.ruleIdx, itemIdx: chip.itemIdx }));
   const removeBtn = document.createElement('button');
   removeBtn.className = 'chip-remove';
   removeBtn.type = 'button';
@@ -662,7 +692,10 @@ function buildColumn(dir) {
     addBtn.dataset.dir = dir;
     addBtn.dataset.zone = z.zone;
     addBtn.textContent = '+ Правило';
-    addBtn.addEventListener('click', () => { /* Task 6 */ });
+    addBtn.addEventListener('click', () => {
+      const presetZone = z.zone === 'outside' ? 'ipBlock' : z.zone;
+      openRuleModal(dir, { presetZone });
+    });
     card.appendChild(addBtn);
     col.appendChild(card);
   }
@@ -838,6 +871,553 @@ window.NPE.getState = getState;
 window.NPE.setState = setState;
 window.NPE.render = render;
 window.NPE.syncUrlNow = syncUrlNow;
+
+// ===== модалки: общие билдеры редакторов селектора =====
+function deepCopy(v) {
+  return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+}
+
+function makeButton(cls, text, onClick) {
+  const b = document.createElement('button');
+  b.className = cls;
+  b.type = 'button';
+  b.textContent = text;
+  if (onClick) b.addEventListener('click', onClick);
+  return b;
+}
+
+function buildLabelsEditor(container, labelsObj, onChange) {
+  container.innerHTML = '';
+  const labels = isPlainObject(labelsObj) ? labelsObj : {};
+  const entries = Object.entries(labels);
+  const rows = entries.length ? entries : [['', '']];
+
+  function collect() {
+    const obj = {};
+    for (const r of [...container.querySelectorAll('.label-row')]) {
+      const key = r.querySelector('.label-key').value.trim();
+      const val = r.querySelector('.label-val').value;
+      if (key) obj[key] = val;
+    }
+    onChange(obj);
+    const rowsEls = [...container.querySelectorAll('.label-row')];
+    const last = rowsEls[rowsEls.length - 1];
+    if (last && (last.querySelector('.label-key').value || last.querySelector('.label-val').value)) {
+      container.appendChild(makeLabelRow('', ''));
+    }
+  }
+
+  function makeLabelRow(k, v) {
+    const row = document.createElement('div');
+    row.className = 'label-row';
+    const ki = document.createElement('input');
+    ki.className = 'label-key';
+    ki.type = 'text';
+    ki.value = k;
+    const vi = document.createElement('input');
+    vi.className = 'label-val';
+    vi.type = 'text';
+    vi.value = v;
+    const del = makeButton('label-del', '✕', () => { row.remove(); collect(); });
+    del.setAttribute('aria-label', 'Удалить метку');
+    ki.addEventListener('input', collect);
+    vi.addEventListener('input', collect);
+    row.appendChild(ki);
+    row.appendChild(vi);
+    row.appendChild(del);
+    return row;
+  }
+
+  for (const [k, v] of rows) container.appendChild(makeLabelRow(k, v));
+}
+
+function buildExprsEditor(container, exprsArr, onChange) {
+  container.innerHTML = '';
+  const exprs = Array.isArray(exprsArr) ? exprsArr : [];
+  const rows = exprs.length ? exprs : [null];
+
+  function collect() {
+    const arr = [];
+    for (const r of [...container.querySelectorAll('.expr-row')]) {
+      const key = r.querySelector('.expr-key').value.trim();
+      if (!key) continue;
+      const op = r.querySelector('.expr-op').value;
+      const e = { key, operator: op };
+      if (op === 'In' || op === 'NotIn') {
+        e.values = r.querySelector('.expr-values').value.split(',').map(s => s.trim()).filter(Boolean);
+      }
+      arr.push(e);
+    }
+    onChange(arr);
+  }
+
+  function makeExprRow(e) {
+    const row = document.createElement('div');
+    row.className = 'expr-row';
+    const ki = document.createElement('input');
+    ki.className = 'expr-key';
+    ki.type = 'text';
+    ki.value = e && typeof e.key === 'string' ? e.key : '';
+    const op = document.createElement('select');
+    op.className = 'expr-op';
+    for (const o of OPERATORS) {
+      const opt = document.createElement('option');
+      opt.value = o;
+      opt.textContent = o;
+      op.appendChild(opt);
+    }
+    op.value = e && OPERATORS.includes(e.operator) ? e.operator : 'In';
+    const vi = document.createElement('input');
+    vi.className = 'expr-values';
+    vi.type = 'text';
+    vi.placeholder = 'значения через запятую';
+    vi.value = e && Array.isArray(e.values) ? e.values.join(',') : '';
+    const del = makeButton('expr-del', '✕', () => { row.remove(); collect(); });
+    del.setAttribute('aria-label', 'Удалить выражение');
+    ki.addEventListener('input', collect);
+    vi.addEventListener('input', collect);
+    op.addEventListener('change', collect);
+    row.appendChild(ki);
+    row.appendChild(op);
+    row.appendChild(vi);
+    row.appendChild(del);
+    return row;
+  }
+
+  for (const e of rows) container.appendChild(makeExprRow(e));
+  container.appendChild(makeButton('btn-add-expr', 'Добавить выражение', () => {
+    container.insertBefore(makeExprRow(null), container.querySelector('.btn-add-expr'));
+  }));
+}
+
+// ===== модалка правила =====
+const PEER_TYPE_OPTIONS = [
+  ['sameNs', 'Поды в этом же Namespace'],
+  ['cluster', 'Поды в других Namespace'],
+  ['ipBlock', 'IP-блок'],
+  ['any', 'Любой трафик'],
+];
+
+function presetPeer(zone) {
+  if (zone === 'sameNs') return { podSelector: {} };
+  if (zone === 'cluster') return { namespaceSelector: {} };
+  if (zone === 'ipBlock') return { ipBlock: { cidr: '' } };
+  return {};
+}
+
+function cleanSelector(sel) {
+  if (!isPlainObject(sel)) return {};
+  const out = {};
+  if (isPlainObject(sel.matchLabels) && Object.keys(sel.matchLabels).length) out.matchLabels = { ...sel.matchLabels };
+  if (Array.isArray(sel.matchExpressions) && sel.matchExpressions.length) out.matchExpressions = deepCopy(sel.matchExpressions);
+  return out;
+}
+
+function ensureRuleModal() {
+  let m = document.getElementById('modal-rule');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'modal-rule';
+    m.className = 'modal-overlay';
+    m.addEventListener('click', e => { if (e.target === m) closeRuleModal(); });
+    document.body.appendChild(m);
+  }
+  return m;
+}
+
+function closeRuleModal() {
+  const m = document.getElementById('modal-rule');
+  if (m) m.classList.remove('open');
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  for (const m of document.querySelectorAll('.modal-overlay.open')) m.classList.remove('open');
+});
+
+function openRuleModal(dir, opts = {}) {
+  const { ruleIdx, itemIdx, presetZone } = opts;
+  const peerKey = dir === 'ingress' ? 'from' : 'to';
+  const typeName = dir === 'ingress' ? 'Ingress' : 'Egress';
+  const peersTitle = dir === 'ingress' ? 'Источники' : 'Назначения';
+
+  let draft;
+  if (ruleIdx != null && Array.isArray(state.spec[dir]) && isPlainObject(state.spec[dir][ruleIdx])) {
+    draft = deepCopy(state.spec[dir][ruleIdx]) || {};
+    if (!Array.isArray(draft[peerKey])) draft[peerKey] = [];
+  } else {
+    draft = { [peerKey]: [presetPeer(presetZone)] };
+  }
+
+  let portsAll = !Array.isArray(draft.ports) || draft.ports.length === 0;
+  let portsDraft = Array.isArray(draft.ports) ? deepCopy(draft.ports) : [];
+
+  const overlay = ensureRuleModal();
+  overlay.innerHTML = '';
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+
+  const title = document.createElement('div');
+  title.className = 'modal-title';
+  title.textContent = `Правило: ${typeName}`;
+  panel.appendChild(title);
+
+  const errorsBox = document.createElement('div');
+  errorsBox.className = 'modal-errors';
+  panel.appendChild(errorsBox);
+
+  // --- секция peer'ов ---
+  const peersHead = document.createElement('h4');
+  peersHead.textContent = peersTitle;
+  panel.appendChild(peersHead);
+  const peersBox = document.createElement('div');
+  peersBox.className = 'peers-list';
+  panel.appendChild(peersBox);
+
+  function rebuildPeers() {
+    peersBox.innerHTML = '';
+    draft[peerKey].forEach((peer, i) => peersBox.appendChild(buildPeerItem(peer, i)));
+  }
+
+  function buildPeerItem(peer, i) {
+    const item = document.createElement('div');
+    item.className = 'peer-item';
+    const head = document.createElement('div');
+    head.className = 'peer-head';
+    const typeSel = document.createElement('select');
+    typeSel.className = 'peer-type';
+    for (const [val, label] of PEER_TYPE_OPTIONS) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      typeSel.appendChild(opt);
+    }
+    typeSel.value = classifyPeer(peer);
+    typeSel.addEventListener('change', () => {
+      draft[peerKey][i] = presetPeer(typeSel.value);
+      rebuildPeers();
+    });
+    head.appendChild(typeSel);
+    const delBtn = makeButton('peer-del', '✕', () => {
+      draft[peerKey].splice(i, 1);
+      rebuildPeers();
+    });
+    delBtn.setAttribute('aria-label', 'Удалить источник/назначение');
+    head.appendChild(delBtn);
+    item.appendChild(head);
+
+    const zone = classifyPeer(peer);
+    if (zone === 'sameNs') {
+      if (!isPlainObject(peer.podSelector)) peer.podSelector = {};
+      const labelsBox = document.createElement('div');
+      labelsBox.className = 'peer-labels';
+      const exprsBox = document.createElement('div');
+      exprsBox.className = 'peer-exprs';
+      buildLabelsEditor(labelsBox, peer.podSelector.matchLabels, obj => { peer.podSelector.matchLabels = obj; });
+      buildExprsEditor(exprsBox, peer.podSelector.matchExpressions, arr => { peer.podSelector.matchExpressions = arr; });
+      item.appendChild(labelsBox);
+      item.appendChild(exprsBox);
+    } else if (zone === 'cluster') {
+      if (!isPlainObject(peer.namespaceSelector)) peer.namespaceSelector = {};
+      const nsLabels = document.createElement('div');
+      nsLabels.className = 'peer-labels';
+      const nsExprs = document.createElement('div');
+      nsExprs.className = 'peer-exprs';
+      buildLabelsEditor(nsLabels, peer.namespaceSelector.matchLabels, obj => { peer.namespaceSelector.matchLabels = obj; });
+      buildExprsEditor(nsExprs, peer.namespaceSelector.matchExpressions, arr => { peer.namespaceSelector.matchExpressions = arr; });
+      item.appendChild(nsLabels);
+      item.appendChild(nsExprs);
+
+      const hasPod = isPlainObject(peer.podSelector)
+        && ((isPlainObject(peer.podSelector.matchLabels) && Object.keys(peer.podSelector.matchLabels).length > 0)
+          || (Array.isArray(peer.podSelector.matchExpressions) && peer.podSelector.matchExpressions.length > 0));
+      const podCheckLabel = document.createElement('label');
+      podCheckLabel.className = 'peer-pod-check-label';
+      const podCheck = document.createElement('input');
+      podCheck.type = 'checkbox';
+      podCheck.className = 'peer-pod-check';
+      podCheck.checked = hasPod;
+      podCheckLabel.appendChild(podCheck);
+      podCheckLabel.appendChild(document.createTextNode(' конкретный podSelector'));
+      item.appendChild(podCheckLabel);
+
+      const podLabels = document.createElement('div');
+      podLabels.className = 'peer-labels';
+      const podExprs = document.createElement('div');
+      podExprs.className = 'peer-exprs';
+      podLabels.hidden = !hasPod;
+      podExprs.hidden = !hasPod;
+      if (hasPod) {
+        buildLabelsEditor(podLabels, peer.podSelector.matchLabels, obj => { peer.podSelector.matchLabels = obj; });
+        buildExprsEditor(podExprs, peer.podSelector.matchExpressions, arr => { peer.podSelector.matchExpressions = arr; });
+      }
+      podCheck.addEventListener('change', () => {
+        if (podCheck.checked) {
+          if (!isPlainObject(peer.podSelector)) peer.podSelector = {};
+          podLabels.hidden = false;
+          podExprs.hidden = false;
+          if (!podLabels.querySelector('.label-row')) {
+            buildLabelsEditor(podLabels, peer.podSelector.matchLabels, obj => { peer.podSelector.matchLabels = obj; });
+            buildExprsEditor(podExprs, peer.podSelector.matchExpressions, arr => { peer.podSelector.matchExpressions = arr; });
+          }
+        } else {
+          delete peer.podSelector;
+          podLabels.hidden = true;
+          podExprs.hidden = true;
+        }
+      });
+      item.appendChild(podLabels);
+      item.appendChild(podExprs);
+    } else if (zone === 'ipBlock') {
+      if (!isPlainObject(peer.ipBlock)) peer.ipBlock = { cidr: '' };
+      const ib = document.createElement('div');
+      ib.className = 'peer-ipblock';
+      const cidr = document.createElement('input');
+      cidr.className = 'peer-ipblock-cidr';
+      cidr.type = 'text';
+      cidr.placeholder = 'CIDR, например 192.0.2.0/24';
+      cidr.value = typeof peer.ipBlock.cidr === 'string' ? peer.ipBlock.cidr : '';
+      cidr.addEventListener('input', () => { peer.ipBlock.cidr = cidr.value.trim(); });
+      ib.appendChild(cidr);
+      const exceptList = document.createElement('div');
+      exceptList.className = 'peer-except-list';
+      function collectExcept() {
+        const arr = [];
+        for (const r of [...exceptList.querySelectorAll('.peer-except-row')]) {
+          const v = r.querySelector('input').value.trim();
+          if (v) arr.push(v);
+        }
+        if (arr.length) peer.ipBlock.except = arr;
+        else delete peer.ipBlock.except;
+      }
+      function makeExceptRow(v) {
+        const row = document.createElement('div');
+        row.className = 'peer-except-row';
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.placeholder = 'кроме CIDR';
+        inp.value = v || '';
+        inp.addEventListener('input', collectExcept);
+        const del = makeButton('except-del', '✕', () => { row.remove(); collectExcept(); });
+        del.setAttribute('aria-label', 'Удалить исключение');
+        row.appendChild(inp);
+        row.appendChild(del);
+        return row;
+      }
+      for (const c of Array.isArray(peer.ipBlock.except) ? peer.ipBlock.except : []) {
+        exceptList.appendChild(makeExceptRow(c));
+      }
+      ib.appendChild(exceptList);
+      ib.appendChild(makeButton('btn-add-except', 'Добавить исключение', () => {
+        exceptList.appendChild(makeExceptRow(''));
+      }));
+      item.appendChild(ib);
+    }
+    // zone === 'any': без полей
+    return item;
+  }
+
+  rebuildPeers();
+  panel.appendChild(makeButton('btn-add-peer', `Добавить ${dir === 'ingress' ? 'источник' : 'назначение'}`, () => {
+    draft[peerKey].push(presetPeer('sameNs'));
+    rebuildPeers();
+  }));
+
+  // --- секция портов ---
+  const portsSection = document.createElement('div');
+  portsSection.className = 'ports-section';
+  const allLabel = document.createElement('label');
+  const allCheck = document.createElement('input');
+  allCheck.type = 'checkbox';
+  allCheck.className = 'ports-all';
+  allCheck.checked = portsAll;
+  allLabel.appendChild(allCheck);
+  allLabel.appendChild(document.createTextNode(' Все порты'));
+  portsSection.appendChild(allLabel);
+  const rowsBox = document.createElement('div');
+  rowsBox.className = 'ports-rows';
+  rowsBox.hidden = portsAll;
+  portsSection.appendChild(rowsBox);
+
+  function readPortRow(row) {
+    const mode = row.querySelector('.port-mode').value;
+    const p = {};
+    if (mode === 'name') {
+      const v = row.querySelector('.port-name').value.trim();
+      if (v) p.port = v;
+    } else {
+      const v = row.querySelector('.port-num').value.trim();
+      if (v) p.port = Number(v);
+    }
+    const end = row.querySelector('.port-end').value.trim();
+    if (end) p.endPort = Number(end);
+    const proto = row.querySelector('.port-proto').value;
+    if (proto) p.protocol = proto;
+    return p;
+  }
+
+  function rebuildPortRows() {
+    rowsBox.innerHTML = '';
+    portsDraft.forEach((p, i) => rowsBox.appendChild(buildPortRow(p, i)));
+  }
+
+  function buildPortRow(p, i) {
+    const row = document.createElement('div');
+    row.className = 'port-row';
+    const mode = document.createElement('select');
+    mode.className = 'port-mode';
+    for (const [val, label] of [['num', 'Число'], ['name', 'Имя']]) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      mode.appendChild(opt);
+    }
+    const isName = typeof p.port === 'string' && p.port !== '';
+    mode.value = isName ? 'name' : 'num';
+
+    const numInp = document.createElement('input');
+    numInp.className = 'port-num';
+    numInp.type = 'number';
+    numInp.min = '1';
+    numInp.max = '65535';
+    numInp.value = typeof p.port === 'number' ? String(p.port) : '';
+    numInp.hidden = mode.value !== 'num';
+
+    const nameInp = document.createElement('input');
+    nameInp.className = 'port-name';
+    nameInp.type = 'text';
+    nameInp.placeholder = 'имя порта';
+    nameInp.value = typeof p.port === 'string' ? p.port : '';
+    nameInp.hidden = mode.value !== 'name';
+
+    mode.addEventListener('change', () => {
+      numInp.hidden = mode.value !== 'num';
+      nameInp.hidden = mode.value !== 'name';
+      updatePort();
+    });
+    const updatePort = () => {
+      portsDraft[i] = readPortRow(row);
+    };
+    numInp.addEventListener('input', updatePort);
+    nameInp.addEventListener('input', updatePort);
+
+    const endInp = document.createElement('input');
+    endInp.className = 'port-end';
+    endInp.type = 'number';
+    endInp.min = '1';
+    endInp.max = '65535';
+    endInp.placeholder = 'endPort';
+    endInp.value = typeof p.endPort === 'number' ? String(p.endPort) : '';
+    endInp.addEventListener('input', updatePort);
+
+    const proto = document.createElement('select');
+    proto.className = 'port-proto';
+    for (const [val, label] of [['', 'Не указан'], ['TCP', 'TCP'], ['UDP', 'UDP'], ['SCTP', 'SCTP']]) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      proto.appendChild(opt);
+    }
+    proto.value = PROTOCOLS.includes(p.protocol) ? p.protocol : '';
+    proto.addEventListener('change', updatePort);
+
+    const del = makeButton('port-del', '✕', () => {
+      portsDraft.splice(i, 1);
+      rebuildPortRows();
+    });
+    del.setAttribute('aria-label', 'Удалить порт');
+
+    row.appendChild(mode);
+    row.appendChild(numInp);
+    row.appendChild(nameInp);
+    row.appendChild(endInp);
+    row.appendChild(proto);
+    row.appendChild(del);
+    return row;
+  }
+
+  allCheck.addEventListener('change', () => {
+    portsAll = allCheck.checked;
+    rowsBox.hidden = portsAll;
+  });
+  portsSection.appendChild(makeButton('btn-add-port', 'Добавить порт', () => {
+    portsAll = false;
+    allCheck.checked = false;
+    rowsBox.hidden = false;
+    portsDraft.push({ port: '', protocol: 'TCP' });
+    rebuildPortRows();
+  }));
+  rebuildPortRows();
+  panel.appendChild(portsSection);
+
+  // --- футер ---
+  const footer = document.createElement('div');
+  footer.className = 'modal-footer';
+  if (ruleIdx != null) {
+    footer.appendChild(makeButton('btn-del-rule', 'Удалить правило', () => {
+      state.spec[dir].splice(ruleIdx, 1);
+      setState(state);
+      closeRuleModal();
+    }));
+  }
+  footer.appendChild(makeButton('btn-cancel', 'Отмена', closeRuleModal));
+  footer.appendChild(makeButton('btn-apply', 'Применить', () => {
+    const rule = {};
+    const peers = draft[peerKey];
+    if (peers.length) {
+      rule[peerKey] = peers.map(peer => {
+        const zone = classifyPeer(peer);
+        if (zone === 'sameNs') return { podSelector: cleanSelector(peer.podSelector) };
+        if (zone === 'cluster') {
+          const out = { namespaceSelector: cleanSelector(peer.namespaceSelector) };
+          if (isPlainObject(peer.podSelector)) out.podSelector = cleanSelector(peer.podSelector);
+          return out;
+        }
+        if (zone === 'ipBlock') {
+          const ib = isPlainObject(peer.ipBlock) ? peer.ipBlock : {};
+          const out = { ipBlock: {} };
+          if (typeof ib.cidr === 'string' && ib.cidr.trim()) out.ipBlock.cidr = ib.cidr.trim();
+          if (Array.isArray(ib.except) && ib.except.length) out.ipBlock.except = [...ib.except];
+          return out;
+        }
+        return {};
+      });
+    }
+    if (!portsAll) {
+      const ports = portsDraft
+        .map(p => { const q = { ...p }; if (q.port === '' || q.port === undefined) delete q.port; return q; })
+        .filter(p => p.port !== undefined || p.endPort !== undefined);
+      if (ports.length) rule.ports = ports;
+    }
+
+    const probe = deepCopy(state);
+    if (!Array.isArray(probe.spec[dir])) probe.spec[dir] = [];
+    if (ruleIdx != null) probe.spec[dir][ruleIdx] = rule;
+    else probe.spec[dir].push(rule);
+    const errors = validatePolicy(probe);
+    if (errors.length) {
+      errorsBox.textContent = errors.join('; ');
+      return;
+    }
+    errorsBox.textContent = '';
+
+    if (ruleIdx != null) {
+      state.spec[dir][ruleIdx] = rule;
+    } else {
+      if (!Array.isArray(state.spec[dir])) state.spec[dir] = [];
+      state.spec[dir].push(rule);
+      const type = typeName;
+      const cur = Array.isArray(state.spec.policyTypes) ? state.spec.policyTypes : [];
+      if (!cur.includes(type)) state.spec.policyTypes = [...POLICY_TYPES.filter(t => cur.includes(t) || t === type)];
+    }
+    setState(state);
+    closeRuleModal();
+  }));
+  panel.appendChild(footer);
+
+  overlay.appendChild(panel);
+  overlay.classList.add('open');
+}
 
 // ===== bootstrap =====
 (function bootstrap() {
