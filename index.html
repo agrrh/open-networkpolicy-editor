@@ -5,8 +5,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Редактор NetworkPolicy</title>
 <style>
-/* CSS-placeholder (.Task 9) */
-body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: #f4f4f4; }
+/* Структурная раскладка (финальная косметика — Task 9) */
+body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: #f4f4f4; color: #161616; }
+#app { padding: 16px; overflow-x: auto; }
+#diagram { position: relative; display: grid; grid-template-columns: 1fr auto 1fr; gap: 16px; min-width: 1100px; align-items: start; }
+#arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.col { display: flex; flex-direction: column; gap: 12px; }
+.col h2 { margin: 0 0 4px; font-size: 18px; }
+.slice-card { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 12px; }
+.slice-card h3 { margin: 0 0 8px; font-size: 14px; }
+#pod-card { background: #fff; border: 2px solid #0f62fe; border-radius: 8px; padding: 16px; min-width: 240px; align-self: center; text-align: center; }
+#pod-name { font-weight: 700; }
+#pod-ns { color: #525252; font-size: 13px; margin-bottom: 8px; }
+#pod-selector-summary { border: 1px dashed #0f62fe; background: #edf5ff; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-family: inherit; }
+.chip-list { display: flex; flex-direction: column; gap: 4px; }
+.chip { display: flex; align-items: center; gap: 6px; background: #defbe6; border: 1px solid #a7f0ba; color: #0e6027; border-radius: 4px; padding: 4px 8px; }
+.chip-label { flex: 1; }
+.chip button { border: none; background: transparent; cursor: pointer; color: inherit; }
+.add-rule-btn { margin-top: 8px; border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 8px; cursor: pointer; }
+.col-banner { padding: 8px; border-radius: 4px; background: #defbe6; color: #0e6027; }
+.any-banner { padding: 6px 8px; border-radius: 4px; background: #defbe6; color: #0e6027; font-weight: 600; }
+.hidden-rules-note { color: #525252; font-size: 12px; }
+.ptype-toggles { display: flex; gap: 12px; justify-content: center; margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -522,8 +542,253 @@ function getState() {
   return state;
 }
 
+// ===== DOM-рендер схемы =====
+const ZONES = [
+  { zone: 'outside', match: 'ipBlock', title: 'Вне кластера' },
+  { zone: 'sameNs', title: 'В том же Namespace' },
+  { zone: 'cluster', title: 'Внутри кластера' },
+];
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function podSelectorSummary() {
+  const r = renderSelector(state.spec.podSelector);
+  return r || 'все поды';
+}
+
+function togglePolicyType(type, on) {
+  const cur = Array.isArray(state.spec.policyTypes) ? [...state.spec.policyTypes] : [];
+  const idx = cur.indexOf(type);
+  if (on && idx === -1) {
+    state.spec.policyTypes = POLICY_TYPES.filter(t => cur.includes(t) || t === type);
+  } else if (!on && idx !== -1) {
+    cur.splice(idx, 1);
+    state.spec.policyTypes = cur;
+  }
+  setState(state);
+}
+
+function buildChip(dir, chip) {
+  const chipEl = document.createElement('div');
+  chipEl.className = 'chip';
+  chipEl.dataset.ruleIdx = String(chip.ruleIdx);
+  chipEl.dataset.itemIdx = String(chip.itemIdx);
+  const label = document.createElement('span');
+  label.className = 'chip-label';
+  label.textContent = chip.label;
+  chipEl.appendChild(label);
+  const editBtn = document.createElement('button');
+  editBtn.className = 'chip-edit';
+  editBtn.type = 'button';
+  editBtn.textContent = '✎';
+  editBtn.setAttribute('aria-label', 'Изменить правило');
+  editBtn.addEventListener('click', () => { /* Task 6 */ });
+  const removeBtn = document.createElement('button');
+  removeBtn.className = 'chip-remove';
+  removeBtn.type = 'button';
+  removeBtn.textContent = '✕';
+  removeBtn.setAttribute('aria-label', 'Убрать правило из зоны');
+  removeBtn.addEventListener('click', () => removeChipItem(dir, chip));
+  chipEl.appendChild(editBtn);
+  chipEl.appendChild(removeBtn);
+  return chipEl;
+}
+
+function removeChipItem(dir, chip) {
+  if (!state || !isPlainObject(state.spec)) return;
+  const arr = dir === 'ingress' ? state.spec.ingress : state.spec.egress;
+  if (!Array.isArray(arr) || !isPlainObject(arr[chip.ruleIdx])) return;
+  const rule = arr[chip.ruleIdx];
+  const peerKey = dir === 'ingress' ? 'from' : 'to';
+  const items = Array.isArray(rule[peerKey]) ? rule[peerKey] : null;
+  if (!items || chip.itemIdx < 0 || chip.itemIdx >= items.length) return;
+  const next = items.filter((_, j) => j !== chip.itemIdx);
+  if (next.length === 0) delete rule[peerKey];
+  else rule[peerKey] = next;
+  setState(state);
+}
+
+function buildColumn(dir) {
+  const model = columnModel(state, dir);
+  const col = document.createElement('div');
+  col.className = 'col';
+  col.dataset.dir = dir;
+
+  const h = document.createElement('h2');
+  h.textContent = dir === 'ingress' ? 'Ingress' : 'Egress';
+  col.appendChild(h);
+
+  const anyBanner = document.createElement('div');
+  anyBanner.className = 'any-banner';
+  anyBanner.dataset.dir = dir;
+  anyBanner.textContent = 'Весь трафик';
+  anyBanner.hidden = !model.chips.some(c => c.zone === 'any');
+  col.appendChild(anyBanner);
+
+  const banner = document.createElement('div');
+  banner.className = 'col-banner';
+  banner.dataset.dir = dir;
+  if (model.mode === 'unrestricted') banner.textContent = 'Разрешён весь трафик';
+  else if (model.denyAll) banner.textContent = 'Весь трафик запрещён';
+  else banner.textContent = '';
+  banner.hidden = !(model.mode === 'unrestricted' || model.denyAll);
+  col.appendChild(banner);
+
+  const note = document.createElement('div');
+  note.className = 'hidden-rules-note';
+  note.dataset.dir = dir;
+  note.textContent = `правила сохранены, но не применяются (${model.hiddenRulesCount})`;
+  note.hidden = !(model.mode === 'unrestricted' && model.hiddenRulesCount > 0);
+  col.appendChild(note);
+
+  for (const z of ZONES) {
+    const card = document.createElement('div');
+    card.className = 'slice-card';
+    card.dataset.dir = dir;
+    card.dataset.zone = z.zone;
+    const h3 = document.createElement('h3');
+    h3.textContent = z.title;
+    card.appendChild(h3);
+    const list = document.createElement('div');
+    list.className = 'chip-list';
+    const matchZone = z.match || z.zone;
+    for (const chip of model.chips) {
+      if (chip.zone === matchZone) list.appendChild(buildChip(dir, chip));
+    }
+    card.appendChild(list);
+    const addBtn = document.createElement('button');
+    addBtn.className = 'add-rule-btn';
+    addBtn.type = 'button';
+    addBtn.dataset.dir = dir;
+    addBtn.dataset.zone = z.zone;
+    addBtn.textContent = '+ Правило';
+    addBtn.addEventListener('click', () => { /* Task 6 */ });
+    card.appendChild(addBtn);
+    col.appendChild(card);
+  }
+  return col;
+}
+
+function buildPodCard() {
+  const card = document.createElement('div');
+  card.id = 'pod-card';
+
+  const name = document.createElement('div');
+  name.id = 'pod-name';
+  name.textContent = state.metadata.name || '(без имени)';
+  card.appendChild(name);
+
+  const ns = document.createElement('div');
+  ns.id = 'pod-ns';
+  ns.textContent = state.metadata.namespace || '(без namespace)';
+  card.appendChild(ns);
+
+  const selBtn = document.createElement('button');
+  selBtn.id = 'pod-selector-summary';
+  selBtn.type = 'button';
+  selBtn.textContent = podSelectorSummary();
+  selBtn.addEventListener('click', () => { /* Task 7 */ });
+  card.appendChild(selBtn);
+
+  const toggles = document.createElement('div');
+  toggles.className = 'ptype-toggles';
+  for (const t of POLICY_TYPES) {
+    const lbl = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.id = t === 'Ingress' ? 'ptype-ingress' : 'ptype-egress';
+    cb.checked = Array.isArray(state.spec.policyTypes) && state.spec.policyTypes.includes(t);
+    cb.addEventListener('change', () => togglePolicyType(t, cb.checked));
+    lbl.appendChild(cb);
+    lbl.appendChild(document.createTextNode(t));
+    toggles.appendChild(lbl);
+  }
+  card.appendChild(toggles);
+  return card;
+}
+
+function drawArrows() {
+  const diagram = document.getElementById('diagram');
+  if (!diagram) return;
+  let svg = diagram.querySelector('#arrows');
+  if (!svg) {
+    svg = document.createElementNS(SVG_NS, 'svg');
+    svg.id = 'arrows';
+    const defs = document.createElementNS(SVG_NS, 'defs');
+    const marker = document.createElementNS(SVG_NS, 'marker');
+    marker.setAttribute('id', 'arrow-head');
+    marker.setAttribute('viewBox', '0 0 10 10');
+    marker.setAttribute('refX', '9');
+    marker.setAttribute('refY', '5');
+    marker.setAttribute('markerWidth', '7');
+    marker.setAttribute('markerHeight', '7');
+    marker.setAttribute('orient', 'auto-start-reverse');
+    const mp = document.createElementNS(SVG_NS, 'path');
+    mp.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z');
+    mp.setAttribute('fill', '#0f9960');
+    marker.appendChild(mp);
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+    diagram.appendChild(svg);
+  }
+  for (const child of [...svg.children]) {
+    if (child.tagName !== 'defs') svg.removeChild(child);
+  }
+
+  const dRect = diagram.getBoundingClientRect();
+  const podEl = document.getElementById('pod-card');
+  const podRect = podEl ? podEl.getBoundingClientRect() : null;
+  const zeroMode = (dRect.width === 0 && dRect.height === 0) || !podRect || (podRect.width === 0 && podRect.height === 0);
+  const FB = { zoneY: [90, 200, 310], leftX: 210, podLeft: 430, podRight: 570, rightX: 790 };
+
+  const rel = r => ({
+    left: r.left - dRect.left, top: r.top - dRect.top,
+    right: r.right - dRect.left, bottom: r.bottom - dRect.top,
+  });
+
+  ZONES.forEach((z, zi) => {
+    for (const dir of ['ingress', 'egress']) {
+      const card = diagram.querySelector(`.slice-card[data-dir="${dir}"][data-zone="${z.zone}"]`);
+      if (!card) continue;
+      let x1, y1, x2, y2;
+      if (zeroMode) {
+        const fy = FB.zoneY[zi] ?? 150;
+        if (dir === 'ingress') { x1 = FB.leftX; y1 = fy; x2 = FB.podLeft; y2 = fy; }
+        else { x1 = FB.podRight; y1 = fy; x2 = FB.rightX; y2 = fy; }
+      } else {
+        const c = rel(card.getBoundingClientRect());
+        const p = rel(podRect);
+        const cy = c.top + (c.bottom - c.top) / 2;
+        const py = p.top + (p.bottom - p.top) / 2;
+        if (dir === 'ingress') { x1 = c.right; y1 = cy; x2 = p.left; y2 = py; }
+        else { x1 = p.right; y1 = py; x2 = c.left; y2 = cy; }
+      }
+      if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
+      const path = document.createElementNS(SVG_NS, 'path');
+      const mx = (x1 + x2) / 2;
+      path.setAttribute('d', `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`);
+      path.setAttribute('class', `arrow arrow-${dir}`);
+      path.setAttribute('marker-end', 'url(#arrow-head)');
+      svg.appendChild(path);
+    }
+  });
+}
+
 function render() {
-  // тело появится в Task 5
+  if (!state) return;
+  const app = document.getElementById('app');
+  if (!app) return;
+  let diagram = document.getElementById('diagram');
+  if (!diagram) {
+    diagram = document.createElement('div');
+    diagram.id = 'diagram';
+    app.appendChild(diagram);
+  }
+  diagram.innerHTML = '';
+  diagram.appendChild(buildColumn('ingress'));
+  diagram.appendChild(buildPodCard());
+  diagram.appendChild(buildColumn('egress'));
+  drawArrows();
 }
 
 function showBanner(text) {
@@ -586,6 +851,12 @@ window.NPE.syncUrlNow = syncUrlNow;
     state = createSamplePolicy();
   }
   render();
+  window.addEventListener('resize', () => drawArrows());
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => drawArrows());
+    const diagram = document.getElementById('diagram');
+    if (diagram) ro.observe(diagram);
+  }
 })();
 </script>
 </body>

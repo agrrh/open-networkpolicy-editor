@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadApp } from './harness.mjs';
+import { plain } from './helpers.mjs';
+
+function setup() {
+  const dom = loadApp();
+  return { dom, window: dom.window, d: dom.window.document, NPE: dom.window.NPE };
+}
+
+test('пример отрисован: колонки, зоны, чипы', () => {
+  const { dom, d } = setup();
+  const cards = d.querySelectorAll('.slice-card');
+  assert.equal(cards.length, 6);
+  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="outside"] h3').textContent, 'Вне кластера');
+  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] h3').textContent, 'В том же Namespace');
+  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] h3').textContent, 'Внутри кластера');
+  const ingChips = d.querySelectorAll('.slice-card[data-dir="ingress"] .chip');
+  assert.equal(ingChips.length, 2);
+  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-label').textContent, 'role=frontend');
+  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .chip-label').textContent, 'в NS kube-system поды k8s-app=kube-dns');
+  assert.equal(d.querySelector('#pod-name').textContent, 'allow-web-and-dns');
+  assert.equal(d.querySelector('#ptype-ingress').checked, true);
+  dom.window.close();
+});
+
+test('стрелки есть и без NaN при нулевых rect', () => {
+  const { dom, d } = setup();
+  const paths = d.querySelectorAll('#arrows path');
+  assert.ok(paths.length >= 6, `ожидалось >= 6 стрелок, найдено ${paths.length}`);
+  for (const p of paths) assert.ok(!/NaN/.test(p.getAttribute('d') || ''), 'NaN в d атрибуте стрелки');
+  dom.window.close();
+});
+
+test('снятие policyTypes: баннер + пометка, правила остаются', () => {
+  const { dom, window, d, NPE } = setup();
+  const cb = d.querySelector('#ptype-ingress');
+  cb.checked = false;
+  cb.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(NPE.getState().spec.ingress.length, 2);
+  assert.ok(!NPE.getState().spec.policyTypes.includes('Ingress'));
+  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'Разрешён весь трафик');
+  assert.match(d.querySelector('.hidden-rules-note[data-dir="ingress"]').textContent, /\(2\)/);
+  cb.checked = true;
+  cb.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(d.querySelectorAll('.slice-card[data-dir="ingress"] .chip').length, 2);
+  dom.window.close();
+});
+
+test('deny-all и allow-all баннеры', () => {
+  const { dom, d, NPE } = setup();
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { policyTypes: ['Ingress'], ingress: [] } }).policy);
+  assert.equal(d.querySelector('.col-banner[data-dir="ingress"]').textContent, 'Весь трафик запрещён');
+  assert.ok(d.querySelector('.hidden-rules-note[data-dir="ingress"]').hidden);
+  dom.window.close();
+});
+
+test('удаление последнего peer-item оставляет правило «любой источник»', () => {
+  const { dom, window, d, NPE } = setup();
+  const chip = d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip');
+  chip.querySelector('.chip-remove').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  const rule = NPE.getState().spec.ingress[0];
+  assert.ok(!('from' in rule));
+  assert.ok(rule.ports);
+  assert.equal(d.querySelector('.any-banner[data-dir="ingress"]').textContent, 'Весь трафик');
+  dom.window.close();
+});
