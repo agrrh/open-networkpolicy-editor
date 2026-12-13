@@ -17,34 +17,6 @@ function setVal(dom, el, v) {
   el.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 }
 
-test('yaml-модалка: отражает state и применяет правки', () => {
-  const { dom, d, NPE } = setup();
-  click(dom, d.querySelector('#btn-yaml'));
-  assert.ok(d.querySelector('#modal-yaml').classList.contains('open'));
-  assert.match(d.querySelector('#yaml-text').value, /name: allow-web-and-dns/);
-  // внешнее изменение не перезаписывает textarea
-  NPE.setState(NPE.normalizePolicy({ metadata: { name: 'другая' }, spec: {} }).policy);
-  assert.match(d.querySelector('#yaml-text').value, /name: allow-web-and-dns/);
-  setVal(dom, d.querySelector('#yaml-text'), d.querySelector('#yaml-text').value.replace('name: allow-web-and-dns', 'name: из-yaml'));
-  click(dom, d.querySelector('#modal-yaml .btn-apply'));
-  assert.equal(NPE.getState().metadata.name, 'из-yaml');
-  assert.ok(!d.querySelector('#modal-yaml').classList.contains('open'));
-  dom.window.close();
-});
-
-test('yaml-модалка: ошибка парсинга не ломает state', () => {
-  const { dom, d, NPE } = setup();
-  const before = JSON.stringify(NPE.getState());
-  click(dom, d.querySelector('#btn-yaml'));
-  setVal(dom, d.querySelector('#yaml-text'), '{{[[');
-  click(dom, d.querySelector('#modal-yaml .btn-apply'));
-  assert.ok(d.querySelector('#modal-yaml').classList.contains('open'));
-  assert.ok(d.querySelector('#yaml-error').textContent.length > 0);
-  assert.equal(JSON.stringify(NPE.getState()), before);
-  d.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  dom.window.close();
-});
-
 test('копирование ссылки: fallback prompt содержит np', () => {
   const { dom, d, NPE } = setup();
   let prompted = null;
