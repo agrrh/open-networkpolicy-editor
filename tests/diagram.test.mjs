@@ -49,6 +49,16 @@ test('стрелки есть и без NaN при нулевых rect', () => {
   dom.window.close();
 });
 
+test('маркеры стрелок: разрешение — зелёный, запрет — красный', () => {
+  const { dom, d } = setup();
+  const ok = d.querySelector('#arrows marker#arrow-head path');
+  const deny = d.querySelector('#arrows marker#arrow-head-deny path');
+  assert.ok(ok && deny, 'оба маркера существуют');
+  assert.equal(ok.getAttribute('fill'), '#0f9960');
+  assert.equal(deny.getAttribute('fill'), '#da1e28');
+  dom.window.close();
+});
+
 test('снятие policyTypes: баннер + пометка, правила остаются', () => {
   const { dom, window, d, NPE } = setup();
   seedRich({ d, NPE });

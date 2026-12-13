@@ -15,7 +15,7 @@ test('пример — untitled-policy без правил', () => {
   assert.equal(p.apiVersion, 'networking.k8s.io/v1');
   assert.equal(p.kind, 'NetworkPolicy');
   assert.equal(p.metadata.name, 'untitled-policy');
-  assert.equal(p.metadata.namespace, undefined);
+  assert.equal(p.metadata.namespace, 'your-namespace');
   assert.deepEqual(plain(p.spec.podSelector), {});
   assert.deepEqual(plain(p.spec.policyTypes), []);
   assert.ok(!('ingress' in p.spec), 'у примера нет ingress');
@@ -27,6 +27,7 @@ test('пример — untitled-policy без правил', () => {
     'kind: NetworkPolicy',
     'metadata:',
     '  name: untitled-policy',
+    '  namespace: your-namespace',
     'spec:',
     '  podSelector: {}',
     '  policyTypes: []',
