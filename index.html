@@ -690,6 +690,17 @@ const DEFAULT_TARGETS = {
   },
 };
 
+// какая форма чипа полностью покрывает какую дефолтную цель: цель скрывается
+// (вместе со стрелкой), если в этой же зоне есть чип БЕЗ портов, чей охват
+// совпадает с целью; форма чипа определяется через inferTemplate по шаблону
+const TARGET_COVER_TPL = {
+  'Any endpoint': 'anyEndpoint',
+  'Everything in the namespace': 'anyPod',
+  'Everything in the cluster': 'everything',
+  'Rest of the traffic': 'everything',
+  'Kubernetes DNS': 'k8sDns',
+};
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // блоки-лейблы podSelector для целевого блока: каждая метка matchLabels как «k=v»,
@@ -821,8 +832,15 @@ function buildColumn(dir) {
       if (chip.zone === matchZone) list.appendChild(buildChip(dir, chip));
     }
     if (list.children.length) card.appendChild(list);
-    // дефолтные цели (ниже чипов)
-    const targets = DEFAULT_TARGETS[dir][z.zone] || [];
+    // дефолтные цели (ниже чипов): цель скрывается, если в этой же зоне есть чип
+    // без портов, полностью покрывающий цель (TARGET_COVER_TPL); стрелка скрытой
+    // цели исчезает автоматически — стрелки рисуются по элементам .default-target
+    const targets = (DEFAULT_TARGETS[dir][z.zone] || []).filter(t =>
+      !model.chips.some(chip =>
+        chip.zone === matchZone &&
+        chip.peer !== undefined &&
+        !(Array.isArray(chip.ports) && chip.ports.length) &&
+        inferTemplate(dir, matchZone, chip.peer) === TARGET_COVER_TPL[t]));
     if (targets.length) {
       const tWrap = document.createElement('div');
       tWrap.className = 'default-targets';

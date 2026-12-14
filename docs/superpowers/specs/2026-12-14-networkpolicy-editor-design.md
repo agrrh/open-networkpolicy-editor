@@ -235,6 +235,17 @@ selector = { matchLabels: {k:v}, matchExpressions: [ {key, operator, values} ] }
   чипов реальных правил — ok (явное разрешение); при открытых замках все строки ok;
   подводящая стрелка ingress остаётся на уровне направления (sideArrowState).
   Строки помечены data-kind="chip"|"default" — опора для тестов.*
+- *Обновление 2026-12-14 (скрытие полностью покрытых дефолтных целей): дефолтная
+  цель зоны скрывается (вместе со стрелкой — стрелки рисуются по элементам
+  .default-target в DOM), если в этой же зоне есть чип правила БЕЗ портов, чей
+  охват совпадает с целью. Соответствие цель→форма чипа через TARGET_COVER_TPL
+  и inferTemplate: «Any endpoint»↔anyEndpoint (ipBlock 0.0.0.0/0 без except),
+  «Everything in the namespace»↔anyPod (пустой podSelector), «Everything in the
+  cluster» (ingress) и «Rest of the traffic» (egress)↔everything (оба селектора
+  пустые), «Kubernetes DNS»↔k8sDns (kube-system/k8s-app=kube-dns). Чип С портами
+  цель не скрывает (покрывает лишь часть трафика); другой CIDR, specificNamespace
+  и частичные порты тоже не скрывают. Легаси-чипы зоны «any» (peer {}) целей не
+  покрывают — они не рендерятся ни в одной зоне.*
 - Центральная карточка: имя политики (`metadata.name`), namespace, сводка podSelector,
   два переключателя policyTypes («Ingress», «Egress») — чекбоксы/тогглы.
   *Обновление 2026-12-14: баннеры «общей политики» в колонках убраны; вместо них на

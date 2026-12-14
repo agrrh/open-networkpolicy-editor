@@ -409,3 +409,84 @@ test('deny-all: все строки ingress — deny; egress без ограни
   for (const p of egRows) assert.ok(p.classList.contains('arrow-ok'), 'egress unrestricted — ok');
   dom.window.close();
 });
+
+// ===== дефолтные цели скрываются правилом, которое полностью их покрывает =====
+
+function seedSpec({ NPE }, spec) {
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec }).policy);
+}
+
+test('правило без портов скрывает цель «Any endpoint» и её стрелку; с портами — нет', () => {
+  const { dom, d, NPE } = setup();
+  const card = () => d.querySelector('.slice-card[data-dir="ingress"][data-zone="outside"]');
+  const arrows = () => d.querySelectorAll('#arrows > path[data-dir="ingress"][data-kind="default"][data-zone="outside"]');
+  // по умолчанию цель и её стрелка существуют
+  assert.equal(card().querySelectorAll('.default-target').length, 1);
+  assert.equal(arrows().length, 1);
+  // правило без портов (форма anyEndpoint) скрывает цель вместе со стрелкой
+  seedSpec({ NPE }, { policyTypes: ['Ingress'], ingress: [{ from: [{ ipBlock: { cidr: '0.0.0.0/0' } }] }] });
+  assert.equal(card().querySelectorAll('.chip').length, 1);
+  assert.equal(card().querySelectorAll('.default-target').length, 0, 'цель скрыта');
+  assert.equal(arrows().length, 0, 'стрелка цели скрыта вместе с ней');
+  // то же правило С портами не скрывает: покрывает лишь часть трафика
+  seedSpec({ NPE }, { policyTypes: ['Ingress'], ingress: [{ from: [{ ipBlock: { cidr: '0.0.0.0/0' } }], ports: [{ protocol: 'TCP', port: 443 }] }] });
+  assert.equal(card().querySelectorAll('.default-target').length, 1, 'с портами цель остаётся');
+  assert.equal(arrows().length, 1);
+  dom.window.close();
+});
+
+test('аналогично для иных групп: anyPod, everything, k8sDns, egress-цели', () => {
+  const { dom, d, NPE } = setup();
+  const hasTarget = (dir, zone, text) =>
+    [...d.querySelectorAll(`.slice-card[data-dir="${dir}"][data-zone="${zone}"] .default-target`)]
+      .some(el => el.textContent === text);
+  const arrows = (dir, zone) =>
+    d.querySelectorAll(`#arrows > path[data-dir="${dir}"][data-kind="default"][data-zone="${zone}"]`).length;
+  // In Namespace: anyPod без портов скрывает «Everything in the namespace»
+  seedSpec({ NPE }, { policyTypes: ['Ingress'], ingress: [{ from: [{ podSelector: {} }] }] });
+  assert.equal(hasTarget('ingress', 'sameNs', 'Everything in the namespace'), false);
+  assert.equal(arrows('ingress', 'sameNs'), 0);
+  // In Cluster (ingress): everything без портов скрывает «Everything in the cluster»
+  seedSpec({ NPE }, { policyTypes: ['Ingress'], ingress: [{ from: [{ namespaceSelector: {}, podSelector: {} }] }] });
+  assert.equal(hasTarget('ingress', 'cluster', 'Everything in the cluster'), false);
+  assert.equal(arrows('ingress', 'cluster'), 0);
+  // egress In Cluster: k8sDns без портов скрывает «Kubernetes DNS», everything — «Rest of the traffic»
+  const dnsPeer = { namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'kube-system' } }, podSelector: { matchLabels: { 'k8s-app': 'kube-dns' } } };
+  seedSpec({ NPE }, { policyTypes: ['Egress'], egress: [
+    { to: [dnsPeer] },
+    { to: [{ namespaceSelector: {}, podSelector: {} }] },
+  ] });
+  assert.equal(hasTarget('egress', 'cluster', 'Kubernetes DNS'), false);
+  assert.equal(hasTarget('egress', 'cluster', 'Rest of the traffic'), false);
+  assert.equal(arrows('egress', 'cluster'), 0);
+  // k8sDns С портами (дефолтный шаблон 53 udp+tcp) не скрывает цель
+  seedSpec({ NPE }, { policyTypes: ['Egress'], egress: [
+    { to: [dnsPeer], ports: [{ port: 53, protocol: 'UDP' }, { port: 53, protocol: 'TCP' }] },
+  ] });
+  assert.equal(hasTarget('egress', 'cluster', 'Kubernetes DNS'), true, 'k8sDns с портами — цель остаётся');
+  assert.equal(arrows('egress', 'cluster'), 2);
+  // egress Outside / In Namespace
+  seedSpec({ NPE }, { policyTypes: ['Egress'], egress: [
+    { to: [{ ipBlock: { cidr: '0.0.0.0/0' } }] },
+    { to: [{ podSelector: {} }] },
+  ] });
+  assert.equal(hasTarget('egress', 'outside', 'Any endpoint'), false);
+  assert.equal(hasTarget('egress', 'sameNs', 'Everything in the namespace'), false);
+  assert.equal(arrows('egress', 'outside'), 0);
+  assert.equal(arrows('egress', 'sameNs'), 0);
+  dom.window.close();
+});
+
+test('неполное покрытие не скрывает цель: другой CIDR, specificNamespace', () => {
+  const { dom, d, NPE } = setup();
+  const hasTarget = (dir, zone, text) =>
+    [...d.querySelectorAll(`.slice-card[data-dir="${dir}"][data-zone="${zone}"] .default-target`)]
+      .some(el => el.textContent === text);
+  seedSpec({ NPE }, { policyTypes: ['Ingress'], ingress: [
+    { from: [{ ipBlock: { cidr: '10.0.0.0/8' } }] },
+    { from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'prod' } } }] },
+  ] });
+  assert.equal(hasTarget('ingress', 'outside', 'Any endpoint'), true, 'другой CIDR — цель остаётся');
+  assert.equal(hasTarget('ingress', 'cluster', 'Everything in the cluster'), true, 'specificNamespace — цель остаётся');
+  dom.window.close();
+});
