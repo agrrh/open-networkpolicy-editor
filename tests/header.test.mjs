@@ -17,7 +17,7 @@ function setVal(dom, el, v) {
   el.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 }
 
-test('в шапке только заголовок; кнопки действий — в YAML-секции', () => {
+test('в шапке заголовок и ссылка GitHub; кнопки действий — в YAML-секции', () => {
   const { dom, d } = setup();
   assert.equal(d.querySelector('#policy-name'), null, 'поля metadata.name нет');
   assert.equal(d.querySelector('#policy-namespace'), null, 'поля metadata.namespace нет');
@@ -31,6 +31,26 @@ test('в шапке только заголовок; кнопки действи
     assert.ok(el, id + ' существует');
     assert.ok(el.closest('#yaml-panel'), id + ' внутри YAML-секции');
   }
+  dom.window.close();
+});
+
+test('в шапке справа ссылка на GitHub: иконка-mark, подпись репозитория, target/rel', () => {
+  const { dom, d } = setup();
+  const links = d.querySelectorAll('#app-header a.app-github');
+  assert.equal(links.length, 1, 'ровно одна ссылка на GitHub в шапке');
+  const link = links[0];
+  assert.equal(link.getAttribute('href'), 'https://github.com/agrrh/open-networkpolicy-editor');
+  assert.equal(link.getAttribute('target'), '_blank');
+  assert.match(link.getAttribute('rel') || '', /noopener/, 'rel содержит noopener');
+  // доступное имя = видимая подпись (label-in-name), поэтому aria-label не дублирует
+  assert.equal(link.getAttribute('aria-label'), null, 'без aria-label — доступное имя из видимого текста');
+  assert.equal(link.textContent.trim(), 'agrrh/open-networkpolicy-editor', 'подпись = имя репозитория');
+  assert.ok(link.querySelector('svg path'), 'иконка GitHub — inline SVG (без внешних зависимостей)');
+  // справа: margin-left: auto в CSS ссылки шапки
+  const css = d.querySelector('style').textContent;
+  const ghCss = css.match(/\.app-github\s*\{[^}]*\}/)[0];
+  assert.match(ghCss, /margin-left:\s*auto/, 'ссылка прижата вправо (margin-left: auto)');
+  assert.match(ghCss, /font-weight:\s*(700|bold)/, 'подпись выделена жирным');
   dom.window.close();
 });
 
