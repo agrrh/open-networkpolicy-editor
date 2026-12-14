@@ -1,0 +1,2262 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open NetworkPolicy Editor</title>
+<style>
+/* Структурная раскладка (финальная косметика — Task 9) */
+body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: #f4f4f4; color: #161616; }
+#app { display: flex; flex-direction: column; height: 100vh; }
+#viz { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; }
+#panel-resizer { flex: 0 0 6px; cursor: row-resize; background: #e0e0e0; position: relative; }
+#panel-resizer:hover, #panel-resizer.active { background: #0f62fe; }
+#panel-resizer::after { content: ''; position: absolute; left: 50%; top: 50%; width: 32px; height: 2px; margin: -1px 0 0 -16px; background: #8a8a8a; }
+#panel-resizer:hover::after, #panel-resizer.active::after { background: #fff; }
+#yaml-panel { flex: 0 0 40%; min-height: 0; display: flex; flex-direction: column; background: #fff; border-top: 1px solid #e0e0e0; padding: 8px 16px 12px; box-sizing: border-box; }
+/* всё содержимое панели ограничено шириной схемы (1400px) и центрируется;
+   сама панель занимает 100% ширины */
+#yaml-panel > * { width: 100%; max-width: 1400px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
+.yaml-panel-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.yaml-panel-title { font-size: 12px; font-weight: 700; color: #525252; text-transform: uppercase; letter-spacing: .04em; }
+.yaml-panel-actions { display: flex; gap: 8px; margin-left: auto; }
+.yaml-panel-actions button { border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-family: inherit; font-size: 13px; }
+.yaml-panel-actions .btn-copy { background: #0f62fe; color: #fff; }
+#diagram { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 48px; min-width: 1100px; max-width: 1400px; margin-left: auto; margin-right: auto; width: 100%; flex: 1 0 auto; padding: 0 32px; box-sizing: border-box; }
+#arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.col { display: flex; flex-direction: column; }
+/* содержимое боковых колонок притянуто к внешнему краю — у стрелок больше пространства */
+.col[data-dir="ingress"] { align-items: flex-start; }
+.col[data-dir="egress"] { align-items: flex-end; }
+/* распределение элементов в пределах 80% высоты колонки (auto-отступы центрируют полосу);
+   если контенту не хватает 80% — оболочка растёт и блоки занимают 100% и более */
+.col-inner { display: flex; flex-direction: column; gap: 12px; justify-content: space-between; min-height: 80%; width: 100%; max-width: 380px; box-sizing: border-box; margin-top: auto; margin-bottom: auto; }
+.slice-card { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); width: 100%; max-width: 380px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
+.slice-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: relative; }
+/* меню шаблонов правила под «+ Add rule» */
+.rule-template-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; background: #fff; border: 1px solid #e0e0e0; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.18); min-width: 230px; padding: 4px; display: flex; flex-direction: column; }
+.tpl-item { border: none; background: transparent; text-align: left; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 13px; color: #161616; white-space: nowrap; }
+.tpl-item:hover { background: #edf5ff; color: #0f62fe; }
+.peer-tpl-note { font-size: 12px; color: #525252; padding: 6px 0 2px; }
+.slice-card-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
+/* ширина как у карточек зон (.slice-card: width 100%, max-width 380px) — фиксированные 380px */
+#pod-card { background: #fff; border: 2px solid #0f62fe; border-radius: 8px; padding: 16px; width: 380px; box-sizing: border-box; align-self: center; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.12); position: relative; }
+/* целевой блок: строки «ключ: значение» + блоки-лейблы podSelector */
+#pod-name { font-weight: 700; }
+.pod-meta { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; text-align: left; }
+.pod-meta-row { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
+.pod-value { color: #161616; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-sep { color: #8d8d8d; flex: 0 0 auto; }
+.pod-apirow { color: #8d8d8d; }
+.pod-apirow .pod-key, .pod-apirow .pod-value { color: inherit; }
+.pod-edit-btn { margin-left: auto; flex: 0 0 auto; border: none; background: transparent; cursor: pointer; color: #525252; padding: 2px 4px; border-radius: 4px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-family: inherit; }
+.pod-edit-btn:hover { color: #0f62fe; background: #edf5ff; }
+/* разделитель «Pod selector»: полная ширина карточки (negative margin в padding),
+   позиционирующий контейнер замков — они на одном уровне с подписью */
+.pod-divider-row { position: relative; display: flex; align-items: center; margin: 4px -16px; padding: 0 16px; }
+.pod-selector-divider { display: flex; align-items: center; gap: 8px; flex: 1; color: #8d8d8d; font-size: 11px; letter-spacing: .04em; white-space: nowrap; }
+.pod-selector-divider::before, .pod-selector-divider::after { content: ''; flex: 1; height: 1px; background: #e0e0e0; }
+/* блоки podSelector: инлайн-строка с переносом, выровнена по левому краю */
+.pod-labels { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+.chip-list { display: flex; flex-direction: column; gap: 4px; }
+/* чипы реальных правил: серый фон как у дефолтных таргетов; обводка зелёная
+   (чипы разрешающие — цвет «allowed» как у замка/стрелок); текст того же
+   размера; порты — отдельный лейбл-пилл */
+.chip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: #f4f4f4; border: 1px solid #0f9960; color: #161616; border-radius: 4px; padding: 4px 8px; font-size: 13px; }
+/* пиллы признаков и портов — один стиль */
+.chip-sign, .chip-ports { background: #e0e0e0; border-radius: 3px; padding: 1px 6px; white-space: nowrap; font-size: 13px; }
+.chip-edit { margin-left: auto; }
+.chip button { border: none; background: transparent; cursor: pointer; color: inherit; opacity: .55; border-radius: 3px; }
+.chip button:hover { opacity: 1; background: rgba(22,22,22,.08); }
+.default-targets { display: flex; flex-direction: column; gap: 4px; }
+.default-target { background: #f4f4f4; border: 1px dashed #c6c6c6; color: #525252; border-radius: 4px; padding: 4px 8px; font-size: 13px; }
+.add-rule-btn { flex: 0 0 auto; white-space: nowrap; border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-family: inherit; }
+.add-rule-btn:hover { background: #edf5ff; }
+/* замки политики по умолчанию: вход (ingress) и выход (egress) целевого блока.
+   Центр замка лежит на границе pod-блока (left/right: -16px при ширине 30px —
+   центр на середине 2px-бордера); обводки нет — круг заливается цветом
+   состояния, значок замка белый (currentColor). z-index: 2 — выше SVG-стрелок */
+.lock-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; border: none; z-index: 2; }
+.lock-btn[data-dir="ingress"] { left: -16px; }
+.lock-btn[data-dir="egress"] { right: -16px; }
+.lock-btn.lock-open { background: #0f9960; color: #fff; }
+.lock-btn.lock-closed { background: #da1e28; color: #fff; }
+.lock-btn:hover { box-shadow: 0 0 0 3px rgba(22, 22, 22, .15); }
+/* Модалки */
+.modal-overlay { display: none; position: fixed; inset: 0; background: rgba(22,22,22,.45); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
+.modal-overlay.open { display: flex; }
+.panel { background: #fff; border-radius: 8px; padding: 20px; width: 100%; max-width: 640px; max-height: 88vh; overflow: auto; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.modal-title { font-size: 18px; font-weight: 700; margin-bottom: 12px; }
+.modal-errors { color: #da1e28; font-size: 13px; margin-bottom: 8px; white-space: pre-wrap; }
+.modal-errors:empty { margin: 0; }
+.panel h4 { margin: 16px 0 8px; font-size: 14px; }
+.modal-footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+.modal-footer button { border-radius: 4px; padding: 8px 14px; cursor: pointer; border: 1px solid transparent; font-family: inherit; }
+.btn-apply { background: #0f62fe; color: #fff; }
+.btn-cancel { background: transparent; border-color: #0f62fe !important; color: #0f62fe; }
+.btn-del-rule { background: transparent; border-color: #da1e28 !important; color: #da1e28; margin-right: auto; }
+.btn-add-peer, .btn-add-expr, .btn-add-except { background: transparent; border: 1px dashed #0f62fe; color: #0f62fe; border-radius: 4px; padding: 4px 10px; cursor: pointer; margin-top: 8px; }
+.peer-item { border: 1px solid #e0e0e0; border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+.peer-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.peer-head select { flex: 1; }
+.peer-del, .label-del, .expr-del, .except-del { border: none; background: transparent; color: #da1e28; cursor: pointer; }
+.label-row, .expr-row, .peer-except-row { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.label-row input, .expr-row input, .peer-except-row input { flex: 1; min-width: 0; }
+.peer-labels, .peer-exprs { margin: 6px 0; }
+/* модалка Edit политики: поля имени/неймспейса и заголовок секции селектора */
+.edit-meta-field { margin-bottom: 10px; }
+.edit-meta-caption { font-size: 12px; color: #525252; margin-bottom: 4px; }
+.edit-meta-input { width: 100%; box-sizing: border-box; border: 1px solid #8d8d8d; border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 13px; }
+.modal-section-title { font-size: 13px; font-weight: 700; margin: 12px 0 4px; }
+.ports-section { margin-top: 16px; }
+/* порты — одно текстовое поле: «80/tcp, 443/tcp, 27015/udp, metrics» */
+.ports-section .ports-text { width: 100%; box-sizing: border-box; }
+/* подзаголовки «Namespace»/«Pods» у шаблонов с двумя селекторами */
+.peer-subhead { font-size: 12px; font-weight: 600; color: #525252; margin: 10px 0 2px; }
+.peer-ipblock { display: flex; flex-direction: column; gap: 4px; }
+#url-error { background: #fff1f1; color: #da1e28; padding: 10px 16px; }
+#url-error[hidden] { display: none; }
+/* Шапка */
+#app-header { flex: 0 0 auto; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #e0e0e0; padding: 12px 16px; margin: -16px -16px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.app-title { margin: 0; font-size: 20px; }
+/* YAML-редактор: textarea-оверлей поверх подсвеченного pre + gutter с номерами строк */
+#yaml-editor { flex: 1; min-height: 0; display: flex; border: 1px solid #8d8d8d; border-radius: 4px; background: #fff; overflow: hidden; }
+#yaml-gutter { flex: 0 0 auto; overflow: hidden; background: #f4f4f4; border-right: 1px solid #e0e0e0; user-select: none; }
+#yaml-gutter-inner { padding: 8px 6px 8px 8px; text-align: right; color: #8a8a8a; white-space: pre; min-width: 26px; box-sizing: border-box; will-change: transform; }
+#yaml-code { position: relative; flex: 1 1 auto; min-width: 0; }
+#yaml-gutter-inner, #yaml-highlight, #yaml-text { font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; tab-size: 2; }
+#yaml-highlight { position: absolute; inset: 0; margin: 0; padding: 8px; overflow: hidden; pointer-events: none; color: #161616; white-space: pre; word-break: normal; overflow-wrap: normal; }
+#yaml-highlight code { font: inherit; white-space: inherit; }
+#yaml-text { position: absolute; inset: 0; margin: 0; padding: 8px; border: 0; overflow: auto; background: transparent; color: transparent; caret-color: #161616; resize: none; outline: none; white-space: pre; word-break: normal; overflow-wrap: normal; z-index: 1; }
+#yaml-text::selection { background: rgba(15, 98, 254, .3); }
+/* Тема Prism для YAML (светлая, Carbon-подобная) */
+#yaml-highlight .token.key, #yaml-highlight .token.atrule { color: #0f62fe; font-weight: 600; }
+#yaml-highlight .token.string { color: #0e6027; }
+#yaml-highlight .token.number { color: #8a3800; }
+#yaml-highlight .token.boolean, #yaml-highlight .token.null, #yaml-highlight .token.important { color: #8a3ffc; }
+#yaml-highlight .token.comment { color: #8a8a8a; font-style: italic; }
+#yaml-highlight .token.punctuation { color: #525252; }
+#yaml-highlight .token.tag { color: #0f62fe; }
+.yaml-error { color: #da1e28; font-size: 13px; margin-top: 6px; white-space: pre-wrap; }
+.yaml-error:empty { margin: 0; }
+.yaml-errors { color: #da1e28; font-size: 12px; margin-top: 6px; max-height: 84px; overflow: auto; }
+.yaml-errors[hidden] { display: none; }
+.yaml-validation-item { margin-top: 2px; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: #161616; color: #fff; padding: 10px 18px; border-radius: 4px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 200; }
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+/* Стрелки */
+path.arrow-ok { stroke: #0f9960; stroke-width: 1.5; fill: none; }
+path.arrow-deny { stroke: #da1e28; stroke-width: 1.5; fill: none; stroke-dasharray: 6 4; }
+/* Фокус */
+:focus-visible { outline: 2px solid #0f62fe; outline-offset: 1px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="viz"></div>
+  <div id="panel-resizer" role="separator" aria-orientation="horizontal" aria-label="Resize YAML panel"></div>
+  <div id="yaml-panel">
+    <div class="yaml-panel-head">
+      <div class="yaml-panel-title">YAML</div>
+      <div class="yaml-panel-actions" id="yaml-actions"></div>
+    </div>
+    <div id="yaml-editor">
+      <div id="yaml-gutter" aria-hidden="true"><div id="yaml-gutter-inner"></div></div>
+      <div id="yaml-code">
+        <pre id="yaml-highlight" aria-hidden="true"><code id="yaml-code-inner" class="language-yaml"></code></pre>
+        <textarea id="yaml-text" spellcheck="false" wrap="off" aria-label="Policy YAML"></textarea>
+      </div>
+    </div>
+    <div id="yaml-error" class="yaml-error" hidden></div>
+    <div id="yaml-errors" class="yaml-errors" hidden aria-label="NetworkPolicy schema errors"></div>
+  </div>
+</div>
+<script>
+/*! js-yaml 4.1.0 https://github.com/nodeca/js-yaml @license MIT */
+!function(e,t){"object"==typeof exports&&"undefined"!=typeof module?t(exports):"function"==typeof define&&define.amd?define(["exports"],t):t((e="undefined"!=typeof globalThis?globalThis:e||self).jsyaml={})}(this,(function(e){"use strict";function t(e){return null==e}var n={isNothing:t,isObject:function(e){return"object"==typeof e&&null!==e},toArray:function(e){return Array.isArray(e)?e:t(e)?[]:[e]},repeat:function(e,t){var n,i="";for(n=0;n<t;n+=1)i+=e;return i},isNegativeZero:function(e){return 0===e&&Number.NEGATIVE_INFINITY===1/e},extend:function(e,t){var n,i,r,o;if(t)for(n=0,i=(o=Object.keys(t)).length;n<i;n+=1)e[r=o[n]]=t[r];return e}};function i(e,t){var n="",i=e.reason||"(unknown reason)";return e.mark?(e.mark.name&&(n+='in "'+e.mark.name+'" '),n+="("+(e.mark.line+1)+":"+(e.mark.column+1)+")",!t&&e.mark.snippet&&(n+="\n\n"+e.mark.snippet),i+" "+n):i}function r(e,t){Error.call(this),this.name="YAMLException",this.reason=e,this.mark=t,this.message=i(this,!1),Error.captureStackTrace?Error.captureStackTrace(this,this.constructor):this.stack=(new Error).stack||""}r.prototype=Object.create(Error.prototype),r.prototype.constructor=r,r.prototype.toString=function(e){return this.name+": "+i(this,e)};var o=r;function a(e,t,n,i,r){var o="",a="",l=Math.floor(r/2)-1;return i-t>l&&(t=i-l+(o=" ... ").length),n-i>l&&(n=i+l-(a=" ...").length),{str:o+e.slice(t,n).replace(/\t/g,"→")+a,pos:i-t+o.length}}function l(e,t){return n.repeat(" ",t-e.length)+e}var c=function(e,t){if(t=Object.create(t||null),!e.buffer)return null;t.maxLength||(t.maxLength=79),"number"!=typeof t.indent&&(t.indent=1),"number"!=typeof t.linesBefore&&(t.linesBefore=3),"number"!=typeof t.linesAfter&&(t.linesAfter=2);for(var i,r=/\r?\n|\r|\0/g,o=[0],c=[],s=-1;i=r.exec(e.buffer);)c.push(i.index),o.push(i.index+i[0].length),e.position<=i.index&&s<0&&(s=o.length-2);s<0&&(s=o.length-1);var u,p,f="",d=Math.min(e.line+t.linesAfter,c.length).toString().length,h=t.maxLength-(t.indent+d+3);for(u=1;u<=t.linesBefore&&!(s-u<0);u++)p=a(e.buffer,o[s-u],c[s-u],e.position-(o[s]-o[s-u]),h),f=n.repeat(" ",t.indent)+l((e.line-u+1).toString(),d)+" | "+p.str+"\n"+f;for(p=a(e.buffer,o[s],c[s],e.position,h),f+=n.repeat(" ",t.indent)+l((e.line+1).toString(),d)+" | "+p.str+"\n",f+=n.repeat("-",t.indent+d+3+p.pos)+"^\n",u=1;u<=t.linesAfter&&!(s+u>=c.length);u++)p=a(e.buffer,o[s+u],c[s+u],e.position-(o[s]-o[s+u]),h),f+=n.repeat(" ",t.indent)+l((e.line+u+1).toString(),d)+" | "+p.str+"\n";return f.replace(/\n$/,"")},s=["kind","multi","resolve","construct","instanceOf","predicate","represent","representName","defaultStyle","styleAliases"],u=["scalar","sequence","mapping"];var p=function(e,t){if(t=t||{},Object.keys(t).forEach((function(t){if(-1===s.indexOf(t))throw new o('Unknown option "'+t+'" is met in definition of "'+e+'" YAML type.')})),this.options=t,this.tag=e,this.kind=t.kind||null,this.resolve=t.resolve||function(){return!0},this.construct=t.construct||function(e){return e},this.instanceOf=t.instanceOf||null,this.predicate=t.predicate||null,this.represent=t.represent||null,this.representName=t.representName||null,this.defaultStyle=t.defaultStyle||null,this.multi=t.multi||!1,this.styleAliases=function(e){var t={};return null!==e&&Object.keys(e).forEach((function(n){e[n].forEach((function(e){t[String(e)]=n}))})),t}(t.styleAliases||null),-1===u.indexOf(this.kind))throw new o('Unknown kind "'+this.kind+'" is specified for "'+e+'" YAML type.')};function f(e,t){var n=[];return e[t].forEach((function(e){var t=n.length;n.forEach((function(n,i){n.tag===e.tag&&n.kind===e.kind&&n.multi===e.multi&&(t=i)})),n[t]=e})),n}function d(e){return this.extend(e)}d.prototype.extend=function(e){var t=[],n=[];if(e instanceof p)n.push(e);else if(Array.isArray(e))n=n.concat(e);else{if(!e||!Array.isArray(e.implicit)&&!Array.isArray(e.explicit))throw new o("Schema.extend argument should be a Type, [ Type ], or a schema definition ({ implicit: [...], explicit: [...] })");e.implicit&&(t=t.concat(e.implicit)),e.explicit&&(n=n.concat(e.explicit))}t.forEach((function(e){if(!(e instanceof p))throw new o("Specified list of YAML types (or a single Type object) contains a non-Type object.");if(e.loadKind&&"scalar"!==e.loadKind)throw new o("There is a non-scalar type in the implicit list of a schema. Implicit resolving of such types is not supported.");if(e.multi)throw new o("There is a multi type in the implicit list of a schema. Multi tags can only be listed as explicit.")})),n.forEach((function(e){if(!(e instanceof p))throw new o("Specified list of YAML types (or a single Type object) contains a non-Type object.")}));var i=Object.create(d.prototype);return i.implicit=(this.implicit||[]).concat(t),i.explicit=(this.explicit||[]).concat(n),i.compiledImplicit=f(i,"implicit"),i.compiledExplicit=f(i,"explicit"),i.compiledTypeMap=function(){var e,t,n={scalar:{},sequence:{},mapping:{},fallback:{},multi:{scalar:[],sequence:[],mapping:[],fallback:[]}};function i(e){e.multi?(n.multi[e.kind].push(e),n.multi.fallback.push(e)):n[e.kind][e.tag]=n.fallback[e.tag]=e}for(e=0,t=arguments.length;e<t;e+=1)arguments[e].forEach(i);return n}(i.compiledImplicit,i.compiledExplicit),i};var h=d,g=new p("tag:yaml.org,2002:str",{kind:"scalar",construct:function(e){return null!==e?e:""}}),m=new p("tag:yaml.org,2002:seq",{kind:"sequence",construct:function(e){return null!==e?e:[]}}),y=new p("tag:yaml.org,2002:map",{kind:"mapping",construct:function(e){return null!==e?e:{}}}),b=new h({explicit:[g,m,y]});var A=new p("tag:yaml.org,2002:null",{kind:"scalar",resolve:function(e){if(null===e)return!0;var t=e.length;return 1===t&&"~"===e||4===t&&("null"===e||"Null"===e||"NULL"===e)},construct:function(){return null},predicate:function(e){return null===e},represent:{canonical:function(){return"~"},lowercase:function(){return"null"},uppercase:function(){return"NULL"},camelcase:function(){return"Null"},empty:function(){return""}},defaultStyle:"lowercase"});var v=new p("tag:yaml.org,2002:bool",{kind:"scalar",resolve:function(e){if(null===e)return!1;var t=e.length;return 4===t&&("true"===e||"True"===e||"TRUE"===e)||5===t&&("false"===e||"False"===e||"FALSE"===e)},construct:function(e){return"true"===e||"True"===e||"TRUE"===e},predicate:function(e){return"[object Boolean]"===Object.prototype.toString.call(e)},represent:{lowercase:function(e){return e?"true":"false"},uppercase:function(e){return e?"TRUE":"FALSE"},camelcase:function(e){return e?"True":"False"}},defaultStyle:"lowercase"});function w(e){return 48<=e&&e<=55}function k(e){return 48<=e&&e<=57}var C=new p("tag:yaml.org,2002:int",{kind:"scalar",resolve:function(e){if(null===e)return!1;var t,n,i=e.length,r=0,o=!1;if(!i)return!1;if("-"!==(t=e[r])&&"+"!==t||(t=e[++r]),"0"===t){if(r+1===i)return!0;if("b"===(t=e[++r])){for(r++;r<i;r++)if("_"!==(t=e[r])){if("0"!==t&&"1"!==t)return!1;o=!0}return o&&"_"!==t}if("x"===t){for(r++;r<i;r++)if("_"!==(t=e[r])){if(!(48<=(n=e.charCodeAt(r))&&n<=57||65<=n&&n<=70||97<=n&&n<=102))return!1;o=!0}return o&&"_"!==t}if("o"===t){for(r++;r<i;r++)if("_"!==(t=e[r])){if(!w(e.charCodeAt(r)))return!1;o=!0}return o&&"_"!==t}}if("_"===t)return!1;for(;r<i;r++)if("_"!==(t=e[r])){if(!k(e.charCodeAt(r)))return!1;o=!0}return!(!o||"_"===t)},construct:function(e){var t,n=e,i=1;if(-1!==n.indexOf("_")&&(n=n.replace(/_/g,"")),"-"!==(t=n[0])&&"+"!==t||("-"===t&&(i=-1),t=(n=n.slice(1))[0]),"0"===n)return 0;if("0"===t){if("b"===n[1])return i*parseInt(n.slice(2),2);if("x"===n[1])return i*parseInt(n.slice(2),16);if("o"===n[1])return i*parseInt(n.slice(2),8)}return i*parseInt(n,10)},predicate:function(e){return"[object Number]"===Object.prototype.toString.call(e)&&e%1==0&&!n.isNegativeZero(e)},represent:{binary:function(e){return e>=0?"0b"+e.toString(2):"-0b"+e.toString(2).slice(1)},octal:function(e){return e>=0?"0o"+e.toString(8):"-0o"+e.toString(8).slice(1)},decimal:function(e){return e.toString(10)},hexadecimal:function(e){return e>=0?"0x"+e.toString(16).toUpperCase():"-0x"+e.toString(16).toUpperCase().slice(1)}},defaultStyle:"decimal",styleAliases:{binary:[2,"bin"],octal:[8,"oct"],decimal:[10,"dec"],hexadecimal:[16,"hex"]}}),x=new RegExp("^(?:[-+]?(?:[0-9][0-9_]*)(?:\\.[0-9_]*)?(?:[eE][-+]?[0-9]+)?|\\.[0-9_]+(?:[eE][-+]?[0-9]+)?|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$");var I=/^[-+]?[0-9]+e/;var S=new p("tag:yaml.org,2002:float",{kind:"scalar",resolve:function(e){return null!==e&&!(!x.test(e)||"_"===e[e.length-1])},construct:function(e){var t,n;return n="-"===(t=e.replace(/_/g,"").toLowerCase())[0]?-1:1,"+-".indexOf(t[0])>=0&&(t=t.slice(1)),".inf"===t?1===n?Number.POSITIVE_INFINITY:Number.NEGATIVE_INFINITY:".nan"===t?NaN:n*parseFloat(t,10)},predicate:function(e){return"[object Number]"===Object.prototype.toString.call(e)&&(e%1!=0||n.isNegativeZero(e))},represent:function(e,t){var i;if(isNaN(e))switch(t){case"lowercase":return".nan";case"uppercase":return".NAN";case"camelcase":return".NaN"}else if(Number.POSITIVE_INFINITY===e)switch(t){case"lowercase":return".inf";case"uppercase":return".INF";case"camelcase":return".Inf"}else if(Number.NEGATIVE_INFINITY===e)switch(t){case"lowercase":return"-.inf";case"uppercase":return"-.INF";case"camelcase":return"-.Inf"}else if(n.isNegativeZero(e))return"-0.0";return i=e.toString(10),I.test(i)?i.replace("e",".e"):i},defaultStyle:"lowercase"}),O=b.extend({implicit:[A,v,C,S]}),j=O,T=new RegExp("^([0-9][0-9][0-9][0-9])-([0-9][0-9])-([0-9][0-9])$"),N=new RegExp("^([0-9][0-9][0-9][0-9])-([0-9][0-9]?)-([0-9][0-9]?)(?:[Tt]|[ \\t]+)([0-9][0-9]?):([0-9][0-9]):([0-9][0-9])(?:\\.([0-9]*))?(?:[ \\t]*(Z|([-+])([0-9][0-9]?)(?::([0-9][0-9]))?))?$");var F=new p("tag:yaml.org,2002:timestamp",{kind:"scalar",resolve:function(e){return null!==e&&(null!==T.exec(e)||null!==N.exec(e))},construct:function(e){var t,n,i,r,o,a,l,c,s=0,u=null;if(null===(t=T.exec(e))&&(t=N.exec(e)),null===t)throw new Error("Date resolve error");if(n=+t[1],i=+t[2]-1,r=+t[3],!t[4])return new Date(Date.UTC(n,i,r));if(o=+t[4],a=+t[5],l=+t[6],t[7]){for(s=t[7].slice(0,3);s.length<3;)s+="0";s=+s}return t[9]&&(u=6e4*(60*+t[10]+ +(t[11]||0)),"-"===t[9]&&(u=-u)),c=new Date(Date.UTC(n,i,r,o,a,l,s)),u&&c.setTime(c.getTime()-u),c},instanceOf:Date,represent:function(e){return e.toISOString()}});var E=new p("tag:yaml.org,2002:merge",{kind:"scalar",resolve:function(e){return"<<"===e||null===e}}),M="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\n\r";var L=new p("tag:yaml.org,2002:binary",{kind:"scalar",resolve:function(e){if(null===e)return!1;var t,n,i=0,r=e.length,o=M;for(n=0;n<r;n++)if(!((t=o.indexOf(e.charAt(n)))>64)){if(t<0)return!1;i+=6}return i%8==0},construct:function(e){var t,n,i=e.replace(/[\r\n=]/g,""),r=i.length,o=M,a=0,l=[];for(t=0;t<r;t++)t%4==0&&t&&(l.push(a>>16&255),l.push(a>>8&255),l.push(255&a)),a=a<<6|o.indexOf(i.charAt(t));return 0===(n=r%4*6)?(l.push(a>>16&255),l.push(a>>8&255),l.push(255&a)):18===n?(l.push(a>>10&255),l.push(a>>2&255)):12===n&&l.push(a>>4&255),new Uint8Array(l)},predicate:function(e){return"[object Uint8Array]"===Object.prototype.toString.call(e)},represent:function(e){var t,n,i="",r=0,o=e.length,a=M;for(t=0;t<o;t++)t%3==0&&t&&(i+=a[r>>18&63],i+=a[r>>12&63],i+=a[r>>6&63],i+=a[63&r]),r=(r<<8)+e[t];return 0===(n=o%3)?(i+=a[r>>18&63],i+=a[r>>12&63],i+=a[r>>6&63],i+=a[63&r]):2===n?(i+=a[r>>10&63],i+=a[r>>4&63],i+=a[r<<2&63],i+=a[64]):1===n&&(i+=a[r>>2&63],i+=a[r<<4&63],i+=a[64],i+=a[64]),i}}),_=Object.prototype.hasOwnProperty,D=Object.prototype.toString;var U=new p("tag:yaml.org,2002:omap",{kind:"sequence",resolve:function(e){if(null===e)return!0;var t,n,i,r,o,a=[],l=e;for(t=0,n=l.length;t<n;t+=1){if(i=l[t],o=!1,"[object Object]"!==D.call(i))return!1;for(r in i)if(_.call(i,r)){if(o)return!1;o=!0}if(!o)return!1;if(-1!==a.indexOf(r))return!1;a.push(r)}return!0},construct:function(e){return null!==e?e:[]}}),q=Object.prototype.toString;var Y=new p("tag:yaml.org,2002:pairs",{kind:"sequence",resolve:function(e){if(null===e)return!0;var t,n,i,r,o,a=e;for(o=new Array(a.length),t=0,n=a.length;t<n;t+=1){if(i=a[t],"[object Object]"!==q.call(i))return!1;if(1!==(r=Object.keys(i)).length)return!1;o[t]=[r[0],i[r[0]]]}return!0},construct:function(e){if(null===e)return[];var t,n,i,r,o,a=e;for(o=new Array(a.length),t=0,n=a.length;t<n;t+=1)i=a[t],r=Object.keys(i),o[t]=[r[0],i[r[0]]];return o}}),R=Object.prototype.hasOwnProperty;var B=new p("tag:yaml.org,2002:set",{kind:"mapping",resolve:function(e){if(null===e)return!0;var t,n=e;for(t in n)if(R.call(n,t)&&null!==n[t])return!1;return!0},construct:function(e){return null!==e?e:{}}}),K=j.extend({implicit:[F,E],explicit:[L,U,Y,B]}),P=Object.prototype.hasOwnProperty,W=/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x84\x86-\x9F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/,H=/[\x85\u2028\u2029]/,$=/[,\[\]\{\}]/,G=/^(?:!|!!|![a-z\-]+!)$/i,V=/^(?:!|[^,\[\]\{\}])(?:%[0-9a-f]{2}|[0-9a-z\-#;\/\?:@&=\+\$,_\.!~\*'\(\)\[\]])*$/i;function Z(e){return Object.prototype.toString.call(e)}function J(e){return 10===e||13===e}function Q(e){return 9===e||32===e}function z(e){return 9===e||32===e||10===e||13===e}function X(e){return 44===e||91===e||93===e||123===e||125===e}function ee(e){var t;return 48<=e&&e<=57?e-48:97<=(t=32|e)&&t<=102?t-97+10:-1}function te(e){return 48===e?"\0":97===e?"":98===e?"\b":116===e||9===e?"\t":110===e?"\n":118===e?"\v":102===e?"\f":114===e?"\r":101===e?"":32===e?" ":34===e?'"':47===e?"/":92===e?"\\":78===e?"":95===e?" ":76===e?"\u2028":80===e?"\u2029":""}function ne(e){return e<=65535?String.fromCharCode(e):String.fromCharCode(55296+(e-65536>>10),56320+(e-65536&1023))}for(var ie=new Array(256),re=new Array(256),oe=0;oe<256;oe++)ie[oe]=te(oe)?1:0,re[oe]=te(oe);function ae(e,t){this.input=e,this.filename=t.filename||null,this.schema=t.schema||K,this.onWarning=t.onWarning||null,this.legacy=t.legacy||!1,this.json=t.json||!1,this.listener=t.listener||null,this.implicitTypes=this.schema.compiledImplicit,this.typeMap=this.schema.compiledTypeMap,this.length=e.length,this.position=0,this.line=0,this.lineStart=0,this.lineIndent=0,this.firstTabInLine=-1,this.documents=[]}function le(e,t){var n={name:e.filename,buffer:e.input.slice(0,-1),position:e.position,line:e.line,column:e.position-e.lineStart};return n.snippet=c(n),new o(t,n)}function ce(e,t){throw le(e,t)}function se(e,t){e.onWarning&&e.onWarning.call(null,le(e,t))}var ue={YAML:function(e,t,n){var i,r,o;null!==e.version&&ce(e,"duplication of %YAML directive"),1!==n.length&&ce(e,"YAML directive accepts exactly one argument"),null===(i=/^([0-9]+)\.([0-9]+)$/.exec(n[0]))&&ce(e,"ill-formed argument of the YAML directive"),r=parseInt(i[1],10),o=parseInt(i[2],10),1!==r&&ce(e,"unacceptable YAML version of the document"),e.version=n[0],e.checkLineBreaks=o<2,1!==o&&2!==o&&se(e,"unsupported YAML version of the document")},TAG:function(e,t,n){var i,r;2!==n.length&&ce(e,"TAG directive accepts exactly two arguments"),i=n[0],r=n[1],G.test(i)||ce(e,"ill-formed tag handle (first argument) of the TAG directive"),P.call(e.tagMap,i)&&ce(e,'there is a previously declared suffix for "'+i+'" tag handle'),V.test(r)||ce(e,"ill-formed tag prefix (second argument) of the TAG directive");try{r=decodeURIComponent(r)}catch(t){ce(e,"tag prefix is malformed: "+r)}e.tagMap[i]=r}};function pe(e,t,n,i){var r,o,a,l;if(t<n){if(l=e.input.slice(t,n),i)for(r=0,o=l.length;r<o;r+=1)9===(a=l.charCodeAt(r))||32<=a&&a<=1114111||ce(e,"expected valid JSON character");else W.test(l)&&ce(e,"the stream contains non-printable characters");e.result+=l}}function fe(e,t,i,r){var o,a,l,c;for(n.isObject(i)||ce(e,"cannot merge mappings; the provided source object is unacceptable"),l=0,c=(o=Object.keys(i)).length;l<c;l+=1)a=o[l],P.call(t,a)||(t[a]=i[a],r[a]=!0)}function de(e,t,n,i,r,o,a,l,c){var s,u;if(Array.isArray(r))for(s=0,u=(r=Array.prototype.slice.call(r)).length;s<u;s+=1)Array.isArray(r[s])&&ce(e,"nested arrays are not supported inside keys"),"object"==typeof r&&"[object Object]"===Z(r[s])&&(r[s]="[object Object]");if("object"==typeof r&&"[object Object]"===Z(r)&&(r="[object Object]"),r=String(r),null===t&&(t={}),"tag:yaml.org,2002:merge"===i)if(Array.isArray(o))for(s=0,u=o.length;s<u;s+=1)fe(e,t,o[s],n);else fe(e,t,o,n);else e.json||P.call(n,r)||!P.call(t,r)||(e.line=a||e.line,e.lineStart=l||e.lineStart,e.position=c||e.position,ce(e,"duplicated mapping key")),"__proto__"===r?Object.defineProperty(t,r,{configurable:!0,enumerable:!0,writable:!0,value:o}):t[r]=o,delete n[r];return t}function he(e){var t;10===(t=e.input.charCodeAt(e.position))?e.position++:13===t?(e.position++,10===e.input.charCodeAt(e.position)&&e.position++):ce(e,"a line break is expected"),e.line+=1,e.lineStart=e.position,e.firstTabInLine=-1}function ge(e,t,n){for(var i=0,r=e.input.charCodeAt(e.position);0!==r;){for(;Q(r);)9===r&&-1===e.firstTabInLine&&(e.firstTabInLine=e.position),r=e.input.charCodeAt(++e.position);if(t&&35===r)do{r=e.input.charCodeAt(++e.position)}while(10!==r&&13!==r&&0!==r);if(!J(r))break;for(he(e),r=e.input.charCodeAt(e.position),i++,e.lineIndent=0;32===r;)e.lineIndent++,r=e.input.charCodeAt(++e.position)}return-1!==n&&0!==i&&e.lineIndent<n&&se(e,"deficient indentation"),i}function me(e){var t,n=e.position;return!(45!==(t=e.input.charCodeAt(n))&&46!==t||t!==e.input.charCodeAt(n+1)||t!==e.input.charCodeAt(n+2)||(n+=3,0!==(t=e.input.charCodeAt(n))&&!z(t)))}function ye(e,t){1===t?e.result+=" ":t>1&&(e.result+=n.repeat("\n",t-1))}function be(e,t){var n,i,r=e.tag,o=e.anchor,a=[],l=!1;if(-1!==e.firstTabInLine)return!1;for(null!==e.anchor&&(e.anchorMap[e.anchor]=a),i=e.input.charCodeAt(e.position);0!==i&&(-1!==e.firstTabInLine&&(e.position=e.firstTabInLine,ce(e,"tab characters must not be used in indentation")),45===i)&&z(e.input.charCodeAt(e.position+1));)if(l=!0,e.position++,ge(e,!0,-1)&&e.lineIndent<=t)a.push(null),i=e.input.charCodeAt(e.position);else if(n=e.line,we(e,t,3,!1,!0),a.push(e.result),ge(e,!0,-1),i=e.input.charCodeAt(e.position),(e.line===n||e.lineIndent>t)&&0!==i)ce(e,"bad indentation of a sequence entry");else if(e.lineIndent<t)break;return!!l&&(e.tag=r,e.anchor=o,e.kind="sequence",e.result=a,!0)}function Ae(e){var t,n,i,r,o=!1,a=!1;if(33!==(r=e.input.charCodeAt(e.position)))return!1;if(null!==e.tag&&ce(e,"duplication of a tag property"),60===(r=e.input.charCodeAt(++e.position))?(o=!0,r=e.input.charCodeAt(++e.position)):33===r?(a=!0,n="!!",r=e.input.charCodeAt(++e.position)):n="!",t=e.position,o){do{r=e.input.charCodeAt(++e.position)}while(0!==r&&62!==r);e.position<e.length?(i=e.input.slice(t,e.position),r=e.input.charCodeAt(++e.position)):ce(e,"unexpected end of the stream within a verbatim tag")}else{for(;0!==r&&!z(r);)33===r&&(a?ce(e,"tag suffix cannot contain exclamation marks"):(n=e.input.slice(t-1,e.position+1),G.test(n)||ce(e,"named tag handle cannot contain such characters"),a=!0,t=e.position+1)),r=e.input.charCodeAt(++e.position);i=e.input.slice(t,e.position),$.test(i)&&ce(e,"tag suffix cannot contain flow indicator characters")}i&&!V.test(i)&&ce(e,"tag name cannot contain such characters: "+i);try{i=decodeURIComponent(i)}catch(t){ce(e,"tag name is malformed: "+i)}return o?e.tag=i:P.call(e.tagMap,n)?e.tag=e.tagMap[n]+i:"!"===n?e.tag="!"+i:"!!"===n?e.tag="tag:yaml.org,2002:"+i:ce(e,'undeclared tag handle "'+n+'"'),!0}function ve(e){var t,n;if(38!==(n=e.input.charCodeAt(e.position)))return!1;for(null!==e.anchor&&ce(e,"duplication of an anchor property"),n=e.input.charCodeAt(++e.position),t=e.position;0!==n&&!z(n)&&!X(n);)n=e.input.charCodeAt(++e.position);return e.position===t&&ce(e,"name of an anchor node must contain at least one character"),e.anchor=e.input.slice(t,e.position),!0}function we(e,t,i,r,o){var a,l,c,s,u,p,f,d,h,g=1,m=!1,y=!1;if(null!==e.listener&&e.listener("open",e),e.tag=null,e.anchor=null,e.kind=null,e.result=null,a=l=c=4===i||3===i,r&&ge(e,!0,-1)&&(m=!0,e.lineIndent>t?g=1:e.lineIndent===t?g=0:e.lineIndent<t&&(g=-1)),1===g)for(;Ae(e)||ve(e);)ge(e,!0,-1)?(m=!0,c=a,e.lineIndent>t?g=1:e.lineIndent===t?g=0:e.lineIndent<t&&(g=-1)):c=!1;if(c&&(c=m||o),1!==g&&4!==i||(d=1===i||2===i?t:t+1,h=e.position-e.lineStart,1===g?c&&(be(e,h)||function(e,t,n){var i,r,o,a,l,c,s,u=e.tag,p=e.anchor,f={},d=Object.create(null),h=null,g=null,m=null,y=!1,b=!1;if(-1!==e.firstTabInLine)return!1;for(null!==e.anchor&&(e.anchorMap[e.anchor]=f),s=e.input.charCodeAt(e.position);0!==s;){if(y||-1===e.firstTabInLine||(e.position=e.firstTabInLine,ce(e,"tab characters must not be used in indentation")),i=e.input.charCodeAt(e.position+1),o=e.line,63!==s&&58!==s||!z(i)){if(a=e.line,l=e.lineStart,c=e.position,!we(e,n,2,!1,!0))break;if(e.line===o){for(s=e.input.charCodeAt(e.position);Q(s);)s=e.input.charCodeAt(++e.position);if(58===s)z(s=e.input.charCodeAt(++e.position))||ce(e,"a whitespace character is expected after the key-value separator within a block mapping"),y&&(de(e,f,d,h,g,null,a,l,c),h=g=m=null),b=!0,y=!1,r=!1,h=e.tag,g=e.result;else{if(!b)return e.tag=u,e.anchor=p,!0;ce(e,"can not read an implicit mapping pair; a colon is missed")}}else{if(!b)return e.tag=u,e.anchor=p,!0;ce(e,"can not read a block mapping entry; a multiline key may not be an implicit key")}}else 63===s?(y&&(de(e,f,d,h,g,null,a,l,c),h=g=m=null),b=!0,y=!0,r=!0):y?(y=!1,r=!0):ce(e,"incomplete explicit mapping pair; a key node is missed; or followed by a non-tabulated empty line"),e.position+=1,s=i;if((e.line===o||e.lineIndent>t)&&(y&&(a=e.line,l=e.lineStart,c=e.position),we(e,t,4,!0,r)&&(y?g=e.result:m=e.result),y||(de(e,f,d,h,g,m,a,l,c),h=g=m=null),ge(e,!0,-1),s=e.input.charCodeAt(e.position)),(e.line===o||e.lineIndent>t)&&0!==s)ce(e,"bad indentation of a mapping entry");else if(e.lineIndent<t)break}return y&&de(e,f,d,h,g,null,a,l,c),b&&(e.tag=u,e.anchor=p,e.kind="mapping",e.result=f),b}(e,h,d))||function(e,t){var n,i,r,o,a,l,c,s,u,p,f,d,h=!0,g=e.tag,m=e.anchor,y=Object.create(null);if(91===(d=e.input.charCodeAt(e.position)))a=93,s=!1,o=[];else{if(123!==d)return!1;a=125,s=!0,o={}}for(null!==e.anchor&&(e.anchorMap[e.anchor]=o),d=e.input.charCodeAt(++e.position);0!==d;){if(ge(e,!0,t),(d=e.input.charCodeAt(e.position))===a)return e.position++,e.tag=g,e.anchor=m,e.kind=s?"mapping":"sequence",e.result=o,!0;h?44===d&&ce(e,"expected the node content, but found ','"):ce(e,"missed comma between flow collection entries"),f=null,l=c=!1,63===d&&z(e.input.charCodeAt(e.position+1))&&(l=c=!0,e.position++,ge(e,!0,t)),n=e.line,i=e.lineStart,r=e.position,we(e,t,1,!1,!0),p=e.tag,u=e.result,ge(e,!0,t),d=e.input.charCodeAt(e.position),!c&&e.line!==n||58!==d||(l=!0,d=e.input.charCodeAt(++e.position),ge(e,!0,t),we(e,t,1,!1,!0),f=e.result),s?de(e,o,y,p,u,f,n,i,r):l?o.push(de(e,null,y,p,u,f,n,i,r)):o.push(u),ge(e,!0,t),44===(d=e.input.charCodeAt(e.position))?(h=!0,d=e.input.charCodeAt(++e.position)):h=!1}ce(e,"unexpected end of the stream within a flow collection")}(e,d)?y=!0:(l&&function(e,t){var i,r,o,a,l,c=1,s=!1,u=!1,p=t,f=0,d=!1;if(124===(a=e.input.charCodeAt(e.position)))r=!1;else{if(62!==a)return!1;r=!0}for(e.kind="scalar",e.result="";0!==a;)if(43===(a=e.input.charCodeAt(++e.position))||45===a)1===c?c=43===a?3:2:ce(e,"repeat of a chomping mode identifier");else{if(!((o=48<=(l=a)&&l<=57?l-48:-1)>=0))break;0===o?ce(e,"bad explicit indentation width of a block scalar; it cannot be less than one"):u?ce(e,"repeat of an indentation width identifier"):(p=t+o-1,u=!0)}if(Q(a)){do{a=e.input.charCodeAt(++e.position)}while(Q(a));if(35===a)do{a=e.input.charCodeAt(++e.position)}while(!J(a)&&0!==a)}for(;0!==a;){for(he(e),e.lineIndent=0,a=e.input.charCodeAt(e.position);(!u||e.lineIndent<p)&&32===a;)e.lineIndent++,a=e.input.charCodeAt(++e.position);if(!u&&e.lineIndent>p&&(p=e.lineIndent),J(a))f++;else{if(e.lineIndent<p){3===c?e.result+=n.repeat("\n",s?1+f:f):1===c&&s&&(e.result+="\n");break}for(r?Q(a)?(d=!0,e.result+=n.repeat("\n",s?1+f:f)):d?(d=!1,e.result+=n.repeat("\n",f+1)):0===f?s&&(e.result+=" "):e.result+=n.repeat("\n",f):e.result+=n.repeat("\n",s?1+f:f),s=!0,u=!0,f=0,i=e.position;!J(a)&&0!==a;)a=e.input.charCodeAt(++e.position);pe(e,i,e.position,!1)}}return!0}(e,d)||function(e,t){var n,i,r;if(39!==(n=e.input.charCodeAt(e.position)))return!1;for(e.kind="scalar",e.result="",e.position++,i=r=e.position;0!==(n=e.input.charCodeAt(e.position));)if(39===n){if(pe(e,i,e.position,!0),39!==(n=e.input.charCodeAt(++e.position)))return!0;i=e.position,e.position++,r=e.position}else J(n)?(pe(e,i,r,!0),ye(e,ge(e,!1,t)),i=r=e.position):e.position===e.lineStart&&me(e)?ce(e,"unexpected end of the document within a single quoted scalar"):(e.position++,r=e.position);ce(e,"unexpected end of the stream within a single quoted scalar")}(e,d)||function(e,t){var n,i,r,o,a,l,c;if(34!==(l=e.input.charCodeAt(e.position)))return!1;for(e.kind="scalar",e.result="",e.position++,n=i=e.position;0!==(l=e.input.charCodeAt(e.position));){if(34===l)return pe(e,n,e.position,!0),e.position++,!0;if(92===l){if(pe(e,n,e.position,!0),J(l=e.input.charCodeAt(++e.position)))ge(e,!1,t);else if(l<256&&ie[l])e.result+=re[l],e.position++;else if((a=120===(c=l)?2:117===c?4:85===c?8:0)>0){for(r=a,o=0;r>0;r--)(a=ee(l=e.input.charCodeAt(++e.position)))>=0?o=(o<<4)+a:ce(e,"expected hexadecimal character");e.result+=ne(o),e.position++}else ce(e,"unknown escape sequence");n=i=e.position}else J(l)?(pe(e,n,i,!0),ye(e,ge(e,!1,t)),n=i=e.position):e.position===e.lineStart&&me(e)?ce(e,"unexpected end of the document within a double quoted scalar"):(e.position++,i=e.position)}ce(e,"unexpected end of the stream within a double quoted scalar")}(e,d)?y=!0:!function(e){var t,n,i;if(42!==(i=e.input.charCodeAt(e.position)))return!1;for(i=e.input.charCodeAt(++e.position),t=e.position;0!==i&&!z(i)&&!X(i);)i=e.input.charCodeAt(++e.position);return e.position===t&&ce(e,"name of an alias node must contain at least one character"),n=e.input.slice(t,e.position),P.call(e.anchorMap,n)||ce(e,'unidentified alias "'+n+'"'),e.result=e.anchorMap[n],ge(e,!0,-1),!0}(e)?function(e,t,n){var i,r,o,a,l,c,s,u,p=e.kind,f=e.result;if(z(u=e.input.charCodeAt(e.position))||X(u)||35===u||38===u||42===u||33===u||124===u||62===u||39===u||34===u||37===u||64===u||96===u)return!1;if((63===u||45===u)&&(z(i=e.input.charCodeAt(e.position+1))||n&&X(i)))return!1;for(e.kind="scalar",e.result="",r=o=e.position,a=!1;0!==u;){if(58===u){if(z(i=e.input.charCodeAt(e.position+1))||n&&X(i))break}else if(35===u){if(z(e.input.charCodeAt(e.position-1)))break}else{if(e.position===e.lineStart&&me(e)||n&&X(u))break;if(J(u)){if(l=e.line,c=e.lineStart,s=e.lineIndent,ge(e,!1,-1),e.lineIndent>=t){a=!0,u=e.input.charCodeAt(e.position);continue}e.position=o,e.line=l,e.lineStart=c,e.lineIndent=s;break}}a&&(pe(e,r,o,!1),ye(e,e.line-l),r=o=e.position,a=!1),Q(u)||(o=e.position+1),u=e.input.charCodeAt(++e.position)}return pe(e,r,o,!1),!!e.result||(e.kind=p,e.result=f,!1)}(e,d,1===i)&&(y=!0,null===e.tag&&(e.tag="?")):(y=!0,null===e.tag&&null===e.anchor||ce(e,"alias node should not have any properties")),null!==e.anchor&&(e.anchorMap[e.anchor]=e.result)):0===g&&(y=c&&be(e,h))),null===e.tag)null!==e.anchor&&(e.anchorMap[e.anchor]=e.result);else if("?"===e.tag){for(null!==e.result&&"scalar"!==e.kind&&ce(e,'unacceptable node kind for !<?> tag; it should be "scalar", not "'+e.kind+'"'),s=0,u=e.implicitTypes.length;s<u;s+=1)if((f=e.implicitTypes[s]).resolve(e.result)){e.result=f.construct(e.result),e.tag=f.tag,null!==e.anchor&&(e.anchorMap[e.anchor]=e.result);break}}else if("!"!==e.tag){if(P.call(e.typeMap[e.kind||"fallback"],e.tag))f=e.typeMap[e.kind||"fallback"][e.tag];else for(f=null,s=0,u=(p=e.typeMap.multi[e.kind||"fallback"]).length;s<u;s+=1)if(e.tag.slice(0,p[s].tag.length)===p[s].tag){f=p[s];break}f||ce(e,"unknown tag !<"+e.tag+">"),null!==e.result&&f.kind!==e.kind&&ce(e,"unacceptable node kind for !<"+e.tag+'> tag; it should be "'+f.kind+'", not "'+e.kind+'"'),f.resolve(e.result,e.tag)?(e.result=f.construct(e.result,e.tag),null!==e.anchor&&(e.anchorMap[e.anchor]=e.result)):ce(e,"cannot resolve a node with !<"+e.tag+"> explicit tag")}return null!==e.listener&&e.listener("close",e),null!==e.tag||null!==e.anchor||y}function ke(e){var t,n,i,r,o=e.position,a=!1;for(e.version=null,e.checkLineBreaks=e.legacy,e.tagMap=Object.create(null),e.anchorMap=Object.create(null);0!==(r=e.input.charCodeAt(e.position))&&(ge(e,!0,-1),r=e.input.charCodeAt(e.position),!(e.lineIndent>0||37!==r));){for(a=!0,r=e.input.charCodeAt(++e.position),t=e.position;0!==r&&!z(r);)r=e.input.charCodeAt(++e.position);for(i=[],(n=e.input.slice(t,e.position)).length<1&&ce(e,"directive name must not be less than one character in length");0!==r;){for(;Q(r);)r=e.input.charCodeAt(++e.position);if(35===r){do{r=e.input.charCodeAt(++e.position)}while(0!==r&&!J(r));break}if(J(r))break;for(t=e.position;0!==r&&!z(r);)r=e.input.charCodeAt(++e.position);i.push(e.input.slice(t,e.position))}0!==r&&he(e),P.call(ue,n)?ue[n](e,n,i):se(e,'unknown document directive "'+n+'"')}ge(e,!0,-1),0===e.lineIndent&&45===e.input.charCodeAt(e.position)&&45===e.input.charCodeAt(e.position+1)&&45===e.input.charCodeAt(e.position+2)?(e.position+=3,ge(e,!0,-1)):a&&ce(e,"directives end mark is expected"),we(e,e.lineIndent-1,4,!1,!0),ge(e,!0,-1),e.checkLineBreaks&&H.test(e.input.slice(o,e.position))&&se(e,"non-ASCII line breaks are interpreted as content"),e.documents.push(e.result),e.position===e.lineStart&&me(e)?46===e.input.charCodeAt(e.position)&&(e.position+=3,ge(e,!0,-1)):e.position<e.length-1&&ce(e,"end of the stream or a document separator is expected")}function Ce(e,t){t=t||{},0!==(e=String(e)).length&&(10!==e.charCodeAt(e.length-1)&&13!==e.charCodeAt(e.length-1)&&(e+="\n"),65279===e.charCodeAt(0)&&(e=e.slice(1)));var n=new ae(e,t),i=e.indexOf("\0");for(-1!==i&&(n.position=i,ce(n,"null byte is not allowed in input")),n.input+="\0";32===n.input.charCodeAt(n.position);)n.lineIndent+=1,n.position+=1;for(;n.position<n.length-1;)ke(n);return n.documents}var xe={loadAll:function(e,t,n){null!==t&&"object"==typeof t&&void 0===n&&(n=t,t=null);var i=Ce(e,n);if("function"!=typeof t)return i;for(var r=0,o=i.length;r<o;r+=1)t(i[r])},load:function(e,t){var n=Ce(e,t);if(0!==n.length){if(1===n.length)return n[0];throw new o("expected a single document in the stream, but found more")}}},Ie=Object.prototype.toString,Se=Object.prototype.hasOwnProperty,Oe=65279,je={0:"\\0",7:"\\a",8:"\\b",9:"\\t",10:"\\n",11:"\\v",12:"\\f",13:"\\r",27:"\\e",34:'\\"',92:"\\\\",133:"\\N",160:"\\_",8232:"\\L",8233:"\\P"},Te=["y","Y","yes","Yes","YES","on","On","ON","n","N","no","No","NO","off","Off","OFF"],Ne=/^[-+]?[0-9_]+(?::[0-9_]+)+(?:\.[0-9_]*)?$/;function Fe(e){var t,i,r;if(t=e.toString(16).toUpperCase(),e<=255)i="x",r=2;else if(e<=65535)i="u",r=4;else{if(!(e<=4294967295))throw new o("code point within a string may not be greater than 0xFFFFFFFF");i="U",r=8}return"\\"+i+n.repeat("0",r-t.length)+t}function Ee(e){this.schema=e.schema||K,this.indent=Math.max(1,e.indent||2),this.noArrayIndent=e.noArrayIndent||!1,this.skipInvalid=e.skipInvalid||!1,this.flowLevel=n.isNothing(e.flowLevel)?-1:e.flowLevel,this.styleMap=function(e,t){var n,i,r,o,a,l,c;if(null===t)return{};for(n={},r=0,o=(i=Object.keys(t)).length;r<o;r+=1)a=i[r],l=String(t[a]),"!!"===a.slice(0,2)&&(a="tag:yaml.org,2002:"+a.slice(2)),(c=e.compiledTypeMap.fallback[a])&&Se.call(c.styleAliases,l)&&(l=c.styleAliases[l]),n[a]=l;return n}(this.schema,e.styles||null),this.sortKeys=e.sortKeys||!1,this.lineWidth=e.lineWidth||80,this.noRefs=e.noRefs||!1,this.noCompatMode=e.noCompatMode||!1,this.condenseFlow=e.condenseFlow||!1,this.quotingType='"'===e.quotingType?2:1,this.forceQuotes=e.forceQuotes||!1,this.replacer="function"==typeof e.replacer?e.replacer:null,this.implicitTypes=this.schema.compiledImplicit,this.explicitTypes=this.schema.compiledExplicit,this.tag=null,this.result="",this.duplicates=[],this.usedDuplicates=null}function Me(e,t){for(var i,r=n.repeat(" ",t),o=0,a=-1,l="",c=e.length;o<c;)-1===(a=e.indexOf("\n",o))?(i=e.slice(o),o=c):(i=e.slice(o,a+1),o=a+1),i.length&&"\n"!==i&&(l+=r),l+=i;return l}function Le(e,t){return"\n"+n.repeat(" ",e.indent*t)}function _e(e){return 32===e||9===e}function De(e){return 32<=e&&e<=126||161<=e&&e<=55295&&8232!==e&&8233!==e||57344<=e&&e<=65533&&e!==Oe||65536<=e&&e<=1114111}function Ue(e){return De(e)&&e!==Oe&&13!==e&&10!==e}function qe(e,t,n){var i=Ue(e),r=i&&!_e(e);return(n?i:i&&44!==e&&91!==e&&93!==e&&123!==e&&125!==e)&&35!==e&&!(58===t&&!r)||Ue(t)&&!_e(t)&&35===e||58===t&&r}function Ye(e,t){var n,i=e.charCodeAt(t);return i>=55296&&i<=56319&&t+1<e.length&&(n=e.charCodeAt(t+1))>=56320&&n<=57343?1024*(i-55296)+n-56320+65536:i}function Re(e){return/^\n* /.test(e)}function Be(e,t,n,i,r,o,a,l){var c,s,u=0,p=null,f=!1,d=!1,h=-1!==i,g=-1,m=De(s=Ye(e,0))&&s!==Oe&&!_e(s)&&45!==s&&63!==s&&58!==s&&44!==s&&91!==s&&93!==s&&123!==s&&125!==s&&35!==s&&38!==s&&42!==s&&33!==s&&124!==s&&61!==s&&62!==s&&39!==s&&34!==s&&37!==s&&64!==s&&96!==s&&function(e){return!_e(e)&&58!==e}(Ye(e,e.length-1));if(t||a)for(c=0;c<e.length;u>=65536?c+=2:c++){if(!De(u=Ye(e,c)))return 5;m=m&&qe(u,p,l),p=u}else{for(c=0;c<e.length;u>=65536?c+=2:c++){if(10===(u=Ye(e,c)))f=!0,h&&(d=d||c-g-1>i&&" "!==e[g+1],g=c);else if(!De(u))return 5;m=m&&qe(u,p,l),p=u}d=d||h&&c-g-1>i&&" "!==e[g+1]}return f||d?n>9&&Re(e)?5:a?2===o?5:2:d?4:3:!m||a||r(e)?2===o?5:2:1}function Ke(e,t,n,i,r){e.dump=function(){if(0===t.length)return 2===e.quotingType?'""':"''";if(!e.noCompatMode&&(-1!==Te.indexOf(t)||Ne.test(t)))return 2===e.quotingType?'"'+t+'"':"'"+t+"'";var a=e.indent*Math.max(1,n),l=-1===e.lineWidth?-1:Math.max(Math.min(e.lineWidth,40),e.lineWidth-a),c=i||e.flowLevel>-1&&n>=e.flowLevel;switch(Be(t,c,e.indent,l,(function(t){return function(e,t){var n,i;for(n=0,i=e.implicitTypes.length;n<i;n+=1)if(e.implicitTypes[n].resolve(t))return!0;return!1}(e,t)}),e.quotingType,e.forceQuotes&&!i,r)){case 1:return t;case 2:return"'"+t.replace(/'/g,"''")+"'";case 3:return"|"+Pe(t,e.indent)+We(Me(t,a));case 4:return">"+Pe(t,e.indent)+We(Me(function(e,t){var n,i,r=/(\n+)([^\n]*)/g,o=(l=e.indexOf("\n"),l=-1!==l?l:e.length,r.lastIndex=l,He(e.slice(0,l),t)),a="\n"===e[0]||" "===e[0];var l;for(;i=r.exec(e);){var c=i[1],s=i[2];n=" "===s[0],o+=c+(a||n||""===s?"":"\n")+He(s,t),a=n}return o}(t,l),a));case 5:return'"'+function(e){for(var t,n="",i=0,r=0;r<e.length;i>=65536?r+=2:r++)i=Ye(e,r),!(t=je[i])&&De(i)?(n+=e[r],i>=65536&&(n+=e[r+1])):n+=t||Fe(i);return n}(t)+'"';default:throw new o("impossible error: invalid scalar style")}}()}function Pe(e,t){var n=Re(e)?String(t):"",i="\n"===e[e.length-1];return n+(i&&("\n"===e[e.length-2]||"\n"===e)?"+":i?"":"-")+"\n"}function We(e){return"\n"===e[e.length-1]?e.slice(0,-1):e}function He(e,t){if(""===e||" "===e[0])return e;for(var n,i,r=/ [^ ]/g,o=0,a=0,l=0,c="";n=r.exec(e);)(l=n.index)-o>t&&(i=a>o?a:l,c+="\n"+e.slice(o,i),o=i+1),a=l;return c+="\n",e.length-o>t&&a>o?c+=e.slice(o,a)+"\n"+e.slice(a+1):c+=e.slice(o),c.slice(1)}function $e(e,t,n,i){var r,o,a,l="",c=e.tag;for(r=0,o=n.length;r<o;r+=1)a=n[r],e.replacer&&(a=e.replacer.call(n,String(r),a)),(Ve(e,t+1,a,!0,!0,!1,!0)||void 0===a&&Ve(e,t+1,null,!0,!0,!1,!0))&&(i&&""===l||(l+=Le(e,t)),e.dump&&10===e.dump.charCodeAt(0)?l+="-":l+="- ",l+=e.dump);e.tag=c,e.dump=l||"[]"}function Ge(e,t,n){var i,r,a,l,c,s;for(a=0,l=(r=n?e.explicitTypes:e.implicitTypes).length;a<l;a+=1)if(((c=r[a]).instanceOf||c.predicate)&&(!c.instanceOf||"object"==typeof t&&t instanceof c.instanceOf)&&(!c.predicate||c.predicate(t))){if(n?c.multi&&c.representName?e.tag=c.representName(t):e.tag=c.tag:e.tag="?",c.represent){if(s=e.styleMap[c.tag]||c.defaultStyle,"[object Function]"===Ie.call(c.represent))i=c.represent(t,s);else{if(!Se.call(c.represent,s))throw new o("!<"+c.tag+'> tag resolver accepts not "'+s+'" style');i=c.represent[s](t,s)}e.dump=i}return!0}return!1}function Ve(e,t,n,i,r,a,l){e.tag=null,e.dump=n,Ge(e,n,!1)||Ge(e,n,!0);var c,s=Ie.call(e.dump),u=i;i&&(i=e.flowLevel<0||e.flowLevel>t);var p,f,d="[object Object]"===s||"[object Array]"===s;if(d&&(f=-1!==(p=e.duplicates.indexOf(n))),(null!==e.tag&&"?"!==e.tag||f||2!==e.indent&&t>0)&&(r=!1),f&&e.usedDuplicates[p])e.dump="*ref_"+p;else{if(d&&f&&!e.usedDuplicates[p]&&(e.usedDuplicates[p]=!0),"[object Object]"===s)i&&0!==Object.keys(e.dump).length?(!function(e,t,n,i){var r,a,l,c,s,u,p="",f=e.tag,d=Object.keys(n);if(!0===e.sortKeys)d.sort();else if("function"==typeof e.sortKeys)d.sort(e.sortKeys);else if(e.sortKeys)throw new o("sortKeys must be a boolean or a function");for(r=0,a=d.length;r<a;r+=1)u="",i&&""===p||(u+=Le(e,t)),c=n[l=d[r]],e.replacer&&(c=e.replacer.call(n,l,c)),Ve(e,t+1,l,!0,!0,!0)&&((s=null!==e.tag&&"?"!==e.tag||e.dump&&e.dump.length>1024)&&(e.dump&&10===e.dump.charCodeAt(0)?u+="?":u+="? "),u+=e.dump,s&&(u+=Le(e,t)),Ve(e,t+1,c,!0,s)&&(e.dump&&10===e.dump.charCodeAt(0)?u+=":":u+=": ",p+=u+=e.dump));e.tag=f,e.dump=p||"{}"}(e,t,e.dump,r),f&&(e.dump="&ref_"+p+e.dump)):(!function(e,t,n){var i,r,o,a,l,c="",s=e.tag,u=Object.keys(n);for(i=0,r=u.length;i<r;i+=1)l="",""!==c&&(l+=", "),e.condenseFlow&&(l+='"'),a=n[o=u[i]],e.replacer&&(a=e.replacer.call(n,o,a)),Ve(e,t,o,!1,!1)&&(e.dump.length>1024&&(l+="? "),l+=e.dump+(e.condenseFlow?'"':"")+":"+(e.condenseFlow?"":" "),Ve(e,t,a,!1,!1)&&(c+=l+=e.dump));e.tag=s,e.dump="{"+c+"}"}(e,t,e.dump),f&&(e.dump="&ref_"+p+" "+e.dump));else if("[object Array]"===s)i&&0!==e.dump.length?(e.noArrayIndent&&!l&&t>0?$e(e,t-1,e.dump,r):$e(e,t,e.dump,r),f&&(e.dump="&ref_"+p+e.dump)):(!function(e,t,n){var i,r,o,a="",l=e.tag;for(i=0,r=n.length;i<r;i+=1)o=n[i],e.replacer&&(o=e.replacer.call(n,String(i),o)),(Ve(e,t,o,!1,!1)||void 0===o&&Ve(e,t,null,!1,!1))&&(""!==a&&(a+=","+(e.condenseFlow?"":" ")),a+=e.dump);e.tag=l,e.dump="["+a+"]"}(e,t,e.dump),f&&(e.dump="&ref_"+p+" "+e.dump));else{if("[object String]"!==s){if("[object Undefined]"===s)return!1;if(e.skipInvalid)return!1;throw new o("unacceptable kind of an object to dump "+s)}"?"!==e.tag&&Ke(e,e.dump,t,a,u)}null!==e.tag&&"?"!==e.tag&&(c=encodeURI("!"===e.tag[0]?e.tag.slice(1):e.tag).replace(/!/g,"%21"),c="!"===e.tag[0]?"!"+c:"tag:yaml.org,2002:"===c.slice(0,18)?"!!"+c.slice(18):"!<"+c+">",e.dump=c+" "+e.dump)}return!0}function Ze(e,t){var n,i,r=[],o=[];for(Je(e,r,o),n=0,i=o.length;n<i;n+=1)t.duplicates.push(r[o[n]]);t.usedDuplicates=new Array(i)}function Je(e,t,n){var i,r,o;if(null!==e&&"object"==typeof e)if(-1!==(r=t.indexOf(e)))-1===n.indexOf(r)&&n.push(r);else if(t.push(e),Array.isArray(e))for(r=0,o=e.length;r<o;r+=1)Je(e[r],t,n);else for(r=0,o=(i=Object.keys(e)).length;r<o;r+=1)Je(e[i[r]],t,n)}function Qe(e,t){return function(){throw new Error("Function yaml."+e+" is removed in js-yaml 4. Use yaml."+t+" instead, which is now safe by default.")}}var ze=p,Xe=h,et=b,tt=O,nt=j,it=K,rt=xe.load,ot=xe.loadAll,at={dump:function(e,t){var n=new Ee(t=t||{});n.noRefs||Ze(e,n);var i=e;return n.replacer&&(i=n.replacer.call({"":i},"",i)),Ve(n,0,i,!0,!0)?n.dump+"\n":""}}.dump,lt=o,ct={binary:L,float:S,map:y,null:A,pairs:Y,set:B,timestamp:F,bool:v,int:C,merge:E,omap:U,seq:m,str:g},st=Qe("safeLoad","load"),ut=Qe("safeLoadAll","loadAll"),pt=Qe("safeDump","dump"),ft={Type:ze,Schema:Xe,FAILSAFE_SCHEMA:et,JSON_SCHEMA:tt,CORE_SCHEMA:nt,DEFAULT_SCHEMA:it,load:rt,loadAll:ot,dump:at,YAMLException:lt,types:ct,safeLoad:st,safeLoadAll:ut,safeDump:pt};e.CORE_SCHEMA=nt,e.DEFAULT_SCHEMA=it,e.FAILSAFE_SCHEMA=et,e.JSON_SCHEMA=tt,e.Schema=Xe,e.Type=ze,e.YAMLException=lt,e.default=ft,e.dump=at,e.load=rt,e.loadAll=ot,e.safeDump=pt,e.safeLoad=st,e.safeLoadAll=ut,e.types=ct,Object.defineProperty(e,"__esModule",{value:!0})}));
+
+</script>
+<script>/* Prism.js 1.29.0: отключаем авто-подсветку — рендерим сами */window.Prism = { manual: true };</script>
+<script>
+/*! Prism.js 1.29.0 core — MIT License — https://prismjs.com/ — (c) Lea Verou and contributors */
+var _self="undefined"!=typeof window?window:"undefined"!=typeof WorkerGlobalScope&&self instanceof WorkerGlobalScope?self:{},Prism=function(e){var n=/(?:^|\s)lang(?:uage)?-([\w-]+)(?=\s|$)/i,t=0,r={},a={manual:e.Prism&&e.Prism.manual,disableWorkerMessageHandler:e.Prism&&e.Prism.disableWorkerMessageHandler,util:{encode:function e(n){return n instanceof i?new i(n.type,e(n.content),n.alias):Array.isArray(n)?n.map(e):n.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/\u00a0/g," ")},type:function(e){return Object.prototype.toString.call(e).slice(8,-1)},objId:function(e){return e.__id||Object.defineProperty(e,"__id",{value:++t}),e.__id},clone:function e(n,t){var r,i;switch(t=t||{},a.util.type(n)){case"Object":if(i=a.util.objId(n),t[i])return t[i];for(var l in r={},t[i]=r,n)n.hasOwnProperty(l)&&(r[l]=e(n[l],t));return r;case"Array":return i=a.util.objId(n),t[i]?t[i]:(r=[],t[i]=r,n.forEach((function(n,a){r[a]=e(n,t)})),r);default:return n}},getLanguage:function(e){for(;e;){var t=n.exec(e.className);if(t)return t[1].toLowerCase();e=e.parentElement}return"none"},setLanguage:function(e,t){e.className=e.className.replace(RegExp(n,"gi"),""),e.classList.add("language-"+t)},currentScript:function(){if("undefined"==typeof document)return null;if("currentScript"in document)return document.currentScript;try{throw new Error}catch(r){var e=(/at [^(\r\n]*\((.*):[^:]+:[^:]+\)$/i.exec(r.stack)||[])[1];if(e){var n=document.getElementsByTagName("script");for(var t in n)if(n[t].src==e)return n[t]}return null}},isActive:function(e,n,t){for(var r="no-"+n;e;){var a=e.classList;if(a.contains(n))return!0;if(a.contains(r))return!1;e=e.parentElement}return!!t}},languages:{plain:r,plaintext:r,text:r,txt:r,extend:function(e,n){var t=a.util.clone(a.languages[e]);for(var r in n)t[r]=n[r];return t},insertBefore:function(e,n,t,r){var i=(r=r||a.languages)[e],l={};for(var o in i)if(i.hasOwnProperty(o)){if(o==n)for(var s in t)t.hasOwnProperty(s)&&(l[s]=t[s]);t.hasOwnProperty(o)||(l[o]=i[o])}var u=r[e];return r[e]=l,a.languages.DFS(a.languages,(function(n,t){t===u&&n!=e&&(this[n]=l)})),l},DFS:function e(n,t,r,i){i=i||{};var l=a.util.objId;for(var o in n)if(n.hasOwnProperty(o)){t.call(n,o,n[o],r||o);var s=n[o],u=a.util.type(s);"Object"!==u||i[l(s)]?"Array"!==u||i[l(s)]||(i[l(s)]=!0,e(s,t,o,i)):(i[l(s)]=!0,e(s,t,null,i))}}},plugins:{},highlightAll:function(e,n){a.highlightAllUnder(document,e,n)},highlightAllUnder:function(e,n,t){var r={callback:t,container:e,selector:'code[class*="language-"], [class*="language-"] code, code[class*="lang-"], [class*="lang-"] code'};a.hooks.run("before-highlightall",r),r.elements=Array.prototype.slice.apply(r.container.querySelectorAll(r.selector)),a.hooks.run("before-all-elements-highlight",r);for(var i,l=0;i=r.elements[l++];)a.highlightElement(i,!0===n,r.callback)},highlightElement:function(n,t,r){var i=a.util.getLanguage(n),l=a.languages[i];a.util.setLanguage(n,i);var o=n.parentElement;o&&"pre"===o.nodeName.toLowerCase()&&a.util.setLanguage(o,i);var s={element:n,language:i,grammar:l,code:n.textContent};function u(e){s.highlightedCode=e,a.hooks.run("before-insert",s),s.element.innerHTML=s.highlightedCode,a.hooks.run("after-highlight",s),a.hooks.run("complete",s),r&&r.call(s.element)}if(a.hooks.run("before-sanity-check",s),(o=s.element.parentElement)&&"pre"===o.nodeName.toLowerCase()&&!o.hasAttribute("tabindex")&&o.setAttribute("tabindex","0"),!s.code)return a.hooks.run("complete",s),void(r&&r.call(s.element));if(a.hooks.run("before-highlight",s),s.grammar)if(t&&e.Worker){var c=new Worker(a.filename);c.onmessage=function(e){u(e.data)},c.postMessage(JSON.stringify({language:s.language,code:s.code,immediateClose:!0}))}else u(a.highlight(s.code,s.grammar,s.language));else u(a.util.encode(s.code))},highlight:function(e,n,t){var r={code:e,grammar:n,language:t};if(a.hooks.run("before-tokenize",r),!r.grammar)throw new Error('The language "'+r.language+'" has no grammar.');return r.tokens=a.tokenize(r.code,r.grammar),a.hooks.run("after-tokenize",r),i.stringify(a.util.encode(r.tokens),r.language)},tokenize:function(e,n){var t=n.rest;if(t){for(var r in t)n[r]=t[r];delete n.rest}var a=new s;return u(a,a.head,e),o(e,a,n,a.head,0),function(e){for(var n=[],t=e.head.next;t!==e.tail;)n.push(t.value),t=t.next;return n}(a)},hooks:{all:{},add:function(e,n){var t=a.hooks.all;t[e]=t[e]||[],t[e].push(n)},run:function(e,n){var t=a.hooks.all[e];if(t&&t.length)for(var r,i=0;r=t[i++];)r(n)}},Token:i};function i(e,n,t,r){this.type=e,this.content=n,this.alias=t,this.length=0|(r||"").length}function l(e,n,t,r){e.lastIndex=n;var a=e.exec(t);if(a&&r&&a[1]){var i=a[1].length;a.index+=i,a[0]=a[0].slice(i)}return a}function o(e,n,t,r,s,g){for(var f in t)if(t.hasOwnProperty(f)&&t[f]){var h=t[f];h=Array.isArray(h)?h:[h];for(var d=0;d<h.length;++d){if(g&&g.cause==f+","+d)return;var v=h[d],p=v.inside,m=!!v.lookbehind,y=!!v.greedy,k=v.alias;if(y&&!v.pattern.global){var x=v.pattern.toString().match(/[imsuy]*$/)[0];v.pattern=RegExp(v.pattern.source,x+"g")}for(var b=v.pattern||v,w=r.next,A=s;w!==n.tail&&!(g&&A>=g.reach);A+=w.value.length,w=w.next){var E=w.value;if(n.length>e.length)return;if(!(E instanceof i)){var P,L=1;if(y){if(!(P=l(b,A,e,m))||P.index>=e.length)break;var S=P.index,O=P.index+P[0].length,j=A;for(j+=w.value.length;S>=j;)j+=(w=w.next).value.length;if(A=j-=w.value.length,w.value instanceof i)continue;for(var C=w;C!==n.tail&&(j<O||"string"==typeof C.value);C=C.next)L++,j+=C.value.length;L--,E=e.slice(A,j),P.index-=A}else if(!(P=l(b,0,E,m)))continue;S=P.index;var N=P[0],_=E.slice(0,S),M=E.slice(S+N.length),W=A+E.length;g&&W>g.reach&&(g.reach=W);var z=w.prev;if(_&&(z=u(n,z,_),A+=_.length),c(n,z,L),w=u(n,z,new i(f,p?a.tokenize(N,p):N,k,N)),M&&u(n,w,M),L>1){var I={cause:f+","+d,reach:W};o(e,n,t,w.prev,A,I),g&&I.reach>g.reach&&(g.reach=I.reach)}}}}}}function s(){var e={value:null,prev:null,next:null},n={value:null,prev:e,next:null};e.next=n,this.head=e,this.tail=n,this.length=0}function u(e,n,t){var r=n.next,a={value:t,prev:n,next:r};return n.next=a,r.prev=a,e.length++,a}function c(e,n,t){for(var r=n.next,a=0;a<t&&r!==e.tail;a++)r=r.next;n.next=r,r.prev=n,e.length-=a}if(e.Prism=a,i.stringify=function e(n,t){if("string"==typeof n)return n;if(Array.isArray(n)){var r="";return n.forEach((function(n){r+=e(n,t)})),r}var i={type:n.type,content:e(n.content,t),tag:"span",classes:["token",n.type],attributes:{},language:t},l=n.alias;l&&(Array.isArray(l)?Array.prototype.push.apply(i.classes,l):i.classes.push(l)),a.hooks.run("wrap",i);var o="";for(var s in i.attributes)o+=" "+s+'="'+(i.attributes[s]||"").replace(/"/g,"&quot;")+'"';return"<"+i.tag+' class="'+i.classes.join(" ")+'"'+o+">"+i.content+"</"+i.tag+">"},!e.document)return e.addEventListener?(a.disableWorkerMessageHandler||e.addEventListener("message",(function(n){var t=JSON.parse(n.data),r=t.language,i=t.code,l=t.immediateClose;e.postMessage(a.highlight(i,a.languages[r],r)),l&&e.close()}),!1),a):a;var g=a.util.currentScript();function f(){a.manual||a.highlightAll()}if(g&&(a.filename=g.src,g.hasAttribute("data-manual")&&(a.manual=!0)),!a.manual){var h=document.readyState;"loading"===h||"interactive"===h&&g&&g.defer?document.addEventListener("DOMContentLoaded",f):window.requestAnimationFrame?window.requestAnimationFrame(f):window.setTimeout(f,16)}return a}(_self);"undefined"!=typeof module&&module.exports&&(module.exports=Prism),"undefined"!=typeof global&&(global.Prism=Prism);
+</script>
+<script>
+/*! Prism.js 1.29.0 YAML component — MIT License — https://prismjs.com/ */
+!function(e){var n=/[*&][^\s[\]{},]+/,r=/!(?:<[\w\-%#;/?:@&=+$,.!~*'()[\]]+>|(?:[a-zA-Z\d-]*!)?[\w\-%#;/?:@&=+$.~*'()]+)?/,t="(?:"+r.source+"(?:[ \t]+"+n.source+")?|"+n.source+"(?:[ \t]+"+r.source+")?)",a="(?:[^\\s\\x00-\\x08\\x0e-\\x1f!\"#%&'*,\\-:>?@[\\]`{|}\\x7f-\\x84\\x86-\\x9f\\ud800-\\udfff\\ufffe\\uffff]|[?:-]<PLAIN>)(?:[ \t]*(?:(?![#:])<PLAIN>|:<PLAIN>))*".replace(/<PLAIN>/g,(function(){return"[^\\s\\x00-\\x08\\x0e-\\x1f,[\\]{}\\x7f-\\x84\\x86-\\x9f\\ud800-\\udfff\\ufffe\\uffff]"})),d="\"(?:[^\"\\\\\r\n]|\\\\.)*\"|'(?:[^'\\\\\r\n]|\\\\.)*'";function o(e,n){n=(n||"").replace(/m/g,"")+"m";var r="([:\\-,[{]\\s*(?:\\s<<prop>>[ \t]+)?)(?:<<value>>)(?=[ \t]*(?:$|,|\\]|\\}|(?:[\r\n]\\s*)?#))".replace(/<<prop>>/g,(function(){return t})).replace(/<<value>>/g,(function(){return e}));return RegExp(r,n)}e.languages.yaml={scalar:{pattern:RegExp("([\\-:]\\s*(?:\\s<<prop>>[ \t]+)?[|>])[ \t]*(?:((?:\r?\n|\r)[ \t]+)\\S[^\r\n]*(?:\\2[^\r\n]+)*)".replace(/<<prop>>/g,(function(){return t}))),lookbehind:!0,alias:"string"},comment:/#.*/,key:{pattern:RegExp("((?:^|[:\\-,[{\r\n?])[ \t]*(?:<<prop>>[ \t]+)?)<<key>>(?=\\s*:\\s)".replace(/<<prop>>/g,(function(){return t})).replace(/<<key>>/g,(function(){return"(?:"+a+"|"+d+")"}))),lookbehind:!0,greedy:!0,alias:"atrule"},directive:{pattern:/(^[ \t]*)%.+/m,lookbehind:!0,alias:"important"},datetime:{pattern:o("\\d{4}-\\d\\d?-\\d\\d?(?:[tT]|[ \t]+)\\d\\d?:\\d{2}:\\d{2}(?:\\.\\d*)?(?:[ \t]*(?:Z|[-+]\\d\\d?(?::\\d{2})?))?|\\d{4}-\\d{2}-\\d{2}|\\d\\d?:\\d{2}(?::\\d{2}(?:\\.\\d*)?)?"),lookbehind:!0,alias:"number"},boolean:{pattern:o("false|true","i"),lookbehind:!0,alias:"important"},null:{pattern:o("null|~","i"),lookbehind:!0,alias:"important"},string:{pattern:o(d),lookbehind:!0,greedy:!0},number:{pattern:o("[+-]?(?:0x[\\da-f]+|0o[0-7]+|(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?|\\.inf|\\.nan)","i"),lookbehind:!0},tag:r,important:n,punctuation:/---|[:[\]{}\-,|>?]|\.\.\./},e.languages.yml=e.languages.yaml}(Prism);
+</script>
+<script>
+'use strict';
+window.NPE = {};
+
+// ===== константы =====
+const API_VERSION = 'networking.k8s.io/v1';
+const KIND = 'NetworkPolicy';
+const PROTOCOLS = ['TCP', 'UDP', 'SCTP'];
+const OPERATORS = ['In', 'NotIn', 'Exists', 'DoesNotExist'];
+const POLICY_TYPES = ['Ingress', 'Egress'];
+const NS_NAME_LABEL = 'kubernetes.io/metadata.name';
+
+const SAMPLE_YAML = `apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: untitled-policy
+  namespace: your-namespace
+spec:
+  podSelector: {}
+  policyTypes: []
+`;
+
+// ===== хелперы =====
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function isValidCidr(s) {
+  if (typeof s !== 'string' || !s.includes('/')) return false;
+  const idx = s.indexOf('/');
+  const ip = s.slice(0, idx);
+  const prefixStr = s.slice(idx + 1);
+  if (!/^\d+$/.test(prefixStr)) return false;
+  const prefix = Number(prefixStr);
+  if (ip.includes(':')) return /^[0-9a-fA-F:.]+$/.test(ip) && ip.length > 0;
+  const parts = ip.split('.');
+  if (parts.length !== 4) return false;
+  if (!parts.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255)) return false;
+  return prefix <= 32;
+}
+
+// ===== нормализация =====
+function normalizeSelector(sel, path, errors) {
+  if (!isPlainObject(sel)) { errors.push(`${path} must be a mapping`); return null; }
+  const out = {};
+  if (sel.matchLabels !== undefined) {
+    if (!isPlainObject(sel.matchLabels)) errors.push(`${path}.matchLabels must be a mapping`);
+    else if (Object.keys(sel.matchLabels).length) out.matchLabels = { ...sel.matchLabels };
+  }
+  if (sel.matchExpressions !== undefined) {
+    if (!Array.isArray(sel.matchExpressions)) errors.push(`${path}.matchExpressions must be an array`);
+    else if (sel.matchExpressions.length) {
+      const exprs = [];
+      let bad = false;
+      for (const e of sel.matchExpressions) {
+        if (!isPlainObject(e)) { errors.push(`${path}.matchExpressions: item must be a mapping`); bad = true; break; }
+        exprs.push({ ...e });
+      }
+      if (!bad) out.matchExpressions = exprs;
+    }
+  }
+  for (const k of Object.keys(sel)) {
+    if (k !== 'matchLabels' && k !== 'matchExpressions') out[k] = sel[k];
+  }
+  return out;
+}
+
+function normalizePeer(peer, path, errors) {
+  const out = {};
+  if (peer.podSelector !== undefined) {
+    const r = normalizeSelector(peer.podSelector, `${path}.podSelector`, errors);
+    if (r) out.podSelector = r;
+  }
+  if (peer.namespaceSelector !== undefined) {
+    const r = normalizeSelector(peer.namespaceSelector, `${path}.namespaceSelector`, errors);
+    if (r) out.namespaceSelector = r;
+  }
+  if (peer.ipBlock !== undefined) {
+    if (!isPlainObject(peer.ipBlock)) {
+      errors.push(`${path}.ipBlock must be a mapping`);
+    } else {
+      const ib = {};
+      if (typeof peer.ipBlock.cidr === 'string' && peer.ipBlock.cidr.length) ib.cidr = peer.ipBlock.cidr;
+      else errors.push(`${path}.ipBlock.cidr is required`);
+      if (peer.ipBlock.except !== undefined) {
+        if (!Array.isArray(peer.ipBlock.except)) errors.push(`${path}.ipBlock.except must be an array`);
+        else if (peer.ipBlock.except.length) {
+          if (peer.ipBlock.except.every(c => typeof c === 'string')) ib.except = [...peer.ipBlock.except];
+          else errors.push(`${path}.ipBlock.except must contain strings`);
+        }
+      }
+      for (const k of Object.keys(peer.ipBlock)) {
+        if (k !== 'cidr' && k !== 'except') ib[k] = peer.ipBlock[k];
+      }
+      out.ipBlock = ib;
+    }
+  }
+  for (const k of Object.keys(peer)) {
+    if (k !== 'podSelector' && k !== 'namespaceSelector' && k !== 'ipBlock') out[k] = peer[k];
+  }
+  return out;
+}
+
+function normalizeRules(arr, dir, errors) {
+  if (!Array.isArray(arr)) { errors.push(`spec.${dir} must be an array`); return null; }
+  const peerKey = dir === 'ingress' ? 'from' : 'to';
+  const rules = [];
+  let bad = false;
+  arr.forEach((rule, i) => {
+    const path = `spec.${dir}[${i}]`;
+    if (!isPlainObject(rule)) { errors.push(`${path} must be a mapping`); bad = true; return; }
+    const out = {};
+    if (rule[peerKey] !== undefined) {
+      if (!Array.isArray(rule[peerKey])) {
+        errors.push(`${path}.${peerKey} must be an array`); bad = true;
+      } else if (rule[peerKey].length) {
+        const peers = [];
+        rule[peerKey].forEach((peer, j) => {
+          if (!isPlainObject(peer)) { errors.push(`${path}.${peerKey}[${j}] must be a mapping`); bad = true; return; }
+          peers.push(normalizePeer(peer, `${path}.${peerKey}[${j}]`, errors));
+        });
+        if (peers.length) out[peerKey] = peers;
+      }
+    }
+    if (rule.ports !== undefined) {
+      if (!Array.isArray(rule.ports)) {
+        errors.push(`${path}.ports must be an array`); bad = true;
+      } else if (rule.ports.length) {
+        const ports = [];
+        rule.ports.forEach((p, j) => {
+          const ppath = `${path}.ports[${j}]`;
+          if (!isPlainObject(p)) { errors.push(`${ppath} must be a mapping`); bad = true; return; }
+          const outP = {};
+          if (p.port !== undefined) {
+            if (typeof p.port === 'number' || (typeof p.port === 'string' && p.port.length)) outP.port = p.port;
+            else errors.push(`${ppath}.port must be a number or a non-empty string`);
+          }
+          if (p.endPort !== undefined) {
+            if (typeof p.endPort === 'number') outP.endPort = p.endPort;
+            else errors.push(`${ppath}.endPort must be a number`);
+          }
+          if (p.protocol !== undefined) {
+            if (PROTOCOLS.includes(p.protocol)) outP.protocol = p.protocol;
+            else errors.push(`${ppath}.protocol must be one of TCP, UDP, SCTP`);
+          }
+          for (const k of Object.keys(p)) {
+            if (k !== 'port' && k !== 'endPort' && k !== 'protocol') outP[k] = p[k];
+          }
+          ports.push(outP);
+        });
+        if (ports.length) out.ports = ports;
+      }
+    }
+    for (const k of Object.keys(rule)) {
+      if (k !== peerKey && k !== 'ports') out[k] = rule[k];
+    }
+    rules.push(out);
+  });
+  return bad ? null : rules;
+}
+
+function normalizePolicy(raw) {
+  const errors = [];
+  if (!isPlainObject(raw)) return { ok: false, error: 'policy must be a mapping' };
+
+  let kind = raw.kind;
+  if (kind === undefined || kind === null) kind = KIND;
+  else if (kind !== KIND) return { ok: false, error: `unsupported kind: ${String(kind)}` };
+
+  let apiVersion = raw.apiVersion;
+  if (apiVersion === undefined || apiVersion === null) apiVersion = API_VERSION;
+  else if (apiVersion !== API_VERSION) return { ok: false, error: `unsupported apiVersion: ${String(apiVersion)}` };
+
+  const policy = { apiVersion, kind };
+
+  let metadataIn = {};
+  if (raw.metadata !== undefined) {
+    if (!isPlainObject(raw.metadata)) return { ok: false, error: 'metadata must be a mapping' };
+    metadataIn = raw.metadata;
+  }
+  if (metadataIn.name !== undefined && typeof metadataIn.name !== 'string') return { ok: false, error: 'metadata.name must be a string' };
+  if (metadataIn.namespace !== undefined && typeof metadataIn.namespace !== 'string') return { ok: false, error: 'metadata.namespace must be a string' };
+  const metaOut = { name: metadataIn.name ?? '' };
+  // пустой namespace не выводим в YAML (семантически эквивалентен отсутствию)
+  if (typeof metadataIn.namespace === 'string' && metadataIn.namespace !== '') {
+    metaOut.namespace = metadataIn.namespace;
+  }
+  for (const k of Object.keys(metadataIn)) {
+    if (k !== 'name' && k !== 'namespace') metaOut[k] = metadataIn[k];
+  }
+  policy.metadata = metaOut;
+
+  let specIn = {};
+  if (raw.spec !== undefined) {
+    if (!isPlainObject(raw.spec)) return { ok: false, error: 'spec must be a mapping' };
+    specIn = raw.spec;
+  }
+
+  const specOut = {};
+  if (specIn.podSelector !== undefined) {
+    const r = normalizeSelector(specIn.podSelector, 'spec.podSelector', errors);
+    if (r) specOut.podSelector = r;
+  }
+  if (specIn.policyTypes !== undefined) {
+    if (!Array.isArray(specIn.policyTypes)) errors.push('spec.policyTypes must be an array');
+    else {
+      const seen = [];
+      for (const t of specIn.policyTypes) {
+        if (POLICY_TYPES.includes(t) && !seen.includes(t)) seen.push(t);
+      }
+      specOut.policyTypes = seen;
+    }
+  }
+  for (const dir of ['ingress', 'egress']) {
+    if (specIn[dir] !== undefined) {
+      const r = normalizeRules(specIn[dir], dir, errors);
+      if (r) specOut[dir] = r;
+    }
+  }
+  for (const k of Object.keys(specIn)) {
+    if (k !== 'podSelector' && k !== 'policyTypes' && k !== 'ingress' && k !== 'egress') specOut[k] = specIn[k];
+  }
+
+  if (errors.length) return { ok: false, error: errors.join('; ') };
+  policy.spec = specOut;
+  return { ok: true, policy };
+}
+
+// ===== валидация =====
+function validateSelector(sel, path, errors) {
+  if (!isPlainObject(sel)) return;
+  if (Array.isArray(sel.matchExpressions)) {
+    sel.matchExpressions.forEach((e, j) => {
+      const ep = `${path}.matchExpressions[${j}]`;
+      if (!isPlainObject(e)) { errors.push(`${ep} must be a mapping`); return; }
+      if (typeof e.key !== 'string' || !e.key.length) errors.push(`${ep}.key: required`);
+      if (!OPERATORS.includes(e.operator)) {
+        errors.push(`${ep}.operator: must be one of In, NotIn, Exists, DoesNotExist`);
+        return;
+      }
+      if (e.operator === 'In' || e.operator === 'NotIn') {
+        if (!Array.isArray(e.values) || e.values.length === 0 || !e.values.every(v => typeof v === 'string')) {
+          errors.push(`${ep}.values: must be a non-empty array of strings`);
+        }
+      } else if (Array.isArray(e.values) && e.values.length > 0) {
+        errors.push(`${ep}.values: must be empty for ${e.operator}`);
+      }
+    });
+  }
+}
+
+function validatePolicy(policy) {
+  const errors = [];
+  if (!isPlainObject(policy)) return ['policy must be a mapping'];
+  const spec = isPlainObject(policy.spec) ? policy.spec : {};
+
+  validateSelector(spec.podSelector, 'spec.podSelector', errors);
+
+  for (const dir of ['ingress', 'egress']) {
+    const rules = spec[dir];
+    if (!Array.isArray(rules)) continue;
+    const peerKey = dir === 'ingress' ? 'from' : 'to';
+    rules.forEach((rule, i) => {
+      const path = `spec.${dir}[${i}]`;
+      if (!isPlainObject(rule)) { errors.push(`${path} must be a mapping`); return; }
+      const peers = rule[peerKey];
+      if (Array.isArray(peers)) {
+        peers.forEach((peer, j) => {
+          const ppath = `${path}.${peerKey}[${j}]`;
+          if (!isPlainObject(peer)) return;
+          validateSelector(peer.podSelector, `${ppath}.podSelector`, errors);
+          validateSelector(peer.namespaceSelector, `${ppath}.namespaceSelector`, errors);
+          if (isPlainObject(peer.ipBlock)) {
+            if (!isValidCidr(peer.ipBlock.cidr)) errors.push(`${ppath}.ipBlock.cidr: invalid CIDR`);
+            if (Array.isArray(peer.ipBlock.except)) {
+              peer.ipBlock.except.forEach((c, k) => {
+                if (!isValidCidr(c)) errors.push(`${ppath}.ipBlock.except[${k}]: invalid CIDR`);
+              });
+            }
+          }
+        });
+      }
+      if (Array.isArray(rule.ports)) {
+        rule.ports.forEach((p, j) => {
+          const ppath = `${path}.ports[${j}]`;
+          if (!isPlainObject(p)) return;
+          if (p.protocol !== undefined && !PROTOCOLS.includes(p.protocol)) {
+            errors.push(`${ppath}.protocol: must be one of TCP, UDP, SCTP`);
+          }
+          if (p.port !== undefined) {
+            if (typeof p.port === 'number') {
+              if (!Number.isInteger(p.port) || p.port < 1 || p.port > 65535) {
+                errors.push(`${ppath}.port: must be an integer 1..65535`);
+              }
+            } else if (typeof p.port !== 'string' || !p.port.length) {
+              errors.push(`${ppath}.port: must be a number or a non-empty string`);
+            }
+          }
+          if (p.endPort !== undefined) {
+            if (typeof p.port !== 'number') {
+              errors.push(`${ppath}.endPort: endPort requires numeric port`);
+            } else if (!Number.isInteger(p.endPort) || p.endPort < 1 || p.endPort > 65535) {
+              errors.push(`${ppath}.endPort: must be an integer 1..65535`);
+            } else if (typeof p.port === 'number' && p.endPort < p.port) {
+              errors.push(`${ppath}.endPort: must be >= port`);
+            }
+          }
+        });
+      }
+    });
+  }
+  return errors;
+}
+
+// ===== пример =====
+function createSamplePolicy() {
+  const loaded = jsyaml.load(SAMPLE_YAML);
+  const r = normalizePolicy(loaded);
+  if (!r.ok) throw new Error(`sample policy failed to normalize: ${r.error}`);
+  return r.policy;
+}
+
+window.NPE.createSamplePolicy = createSamplePolicy;
+window.NPE.normalizePolicy = normalizePolicy;
+window.NPE.validatePolicy = validatePolicy;
+
+// ===== YAML-кодек =====
+function policyToYaml(policy) {
+  return jsyaml.dump(policy);
+}
+
+function yamlToPolicy(text) {
+  let loaded;
+  try {
+    loaded = jsyaml.load(text);
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+  if (!isPlainObject(loaded)) return { ok: false, error: 'expected a YAML mapping' };
+  return normalizePolicy(loaded);
+}
+
+// ===== base64url =====
+function toBase64Url(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(s) {
+  if (typeof s !== 'string') return null;
+  let t = s.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = t.length % 4;
+  if (pad) t += '='.repeat(4 - pad);
+  try {
+    const bin = atob(t);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8').decode(bytes);
+  } catch (e) {
+    return null;
+  }
+}
+
+// ===== URL-синхронизация =====
+function buildShareUrl(baseHref, policy) {
+  const u = new URL(baseHref, location.href);
+  u.searchParams.set('np', toBase64Url(policyToYaml(policy)));
+  return u.toString();
+}
+
+function readPolicyFromSearch(search) {
+  const params = new URLSearchParams(search);
+  const np = params.get('np');
+  if (np === null) return { ok: false, absent: true };
+  const yaml = fromBase64Url(np);
+  if (yaml === null) return { ok: false, error: 'invalid base64' };
+  return yamlToPolicy(yaml);
+}
+
+// ===== классификация и признаки =====
+function classifyPeer(peer) {
+  if (!isPlainObject(peer)) return 'any';
+  if (Object.keys(peer).length === 0) return 'any';
+  if (isPlainObject(peer.ipBlock)) return 'ipBlock';
+  if (peer.namespaceSelector !== undefined) return 'cluster';
+  return 'sameNs';
+}
+
+// «признаки» peer'а — отдельные пиллы на чипе с префиксом типа:
+// namespace:..., pod:foo=bar, pod:foo in [bar,baz], cidr:..., !cidr:...
+function exprSign(e, prefix) {
+  const key = typeof e.key === 'string' ? e.key : '';
+  const vals = Array.isArray(e.values) ? e.values : [];
+  if (e.operator === 'In') return `${prefix}:${key} in [${vals.join(',')}]`;
+  if (e.operator === 'NotIn') return `${prefix}:${key} notin [${vals.join(',')}]`;
+  if (e.operator === 'Exists') return `${prefix}:${key} exists`;
+  if (e.operator === 'DoesNotExist') return `${prefix}:${key} !exists`;
+  return `${prefix}:${key}`;
+}
+
+// метки и выражения селектора → пиллы «prefix:k=v» / «prefix:key op [vals]»;
+// метка имени неймспейса выводится без ключа: namespace:<имя>
+function selectorSigns(sel, prefix) {
+  const signs = [];
+  if (isPlainObject(sel) && isPlainObject(sel.matchLabels)) {
+    for (const [k, v] of Object.entries(sel.matchLabels)) {
+      if (prefix === 'namespace' && k === NS_NAME_LABEL) signs.push(`${prefix}:${v}`);
+      else signs.push(`${prefix}:${k}=${v}`);
+    }
+  }
+  if (isPlainObject(sel) && Array.isArray(sel.matchExpressions)) {
+    for (const e of sel.matchExpressions) if (isPlainObject(e)) signs.push(exprSign(e, prefix));
+  }
+  return signs;
+}
+
+function peerSigns(peer) {
+  const zone = classifyPeer(peer);
+  if (zone === 'any') return [];
+  if (zone === 'ipBlock') {
+    const ib = isPlainObject(peer.ipBlock) ? peer.ipBlock : {};
+    const signs = [];
+    if (typeof ib.cidr === 'string' && ib.cidr) signs.push(`cidr:${ib.cidr}`);
+    if (Array.isArray(ib.except)) for (const c of ib.except) signs.push(`!cidr:${String(c)}`);
+    return signs;
+  }
+  if (zone === 'sameNs') {
+    // пустой podSelector (anyPod) — «любой под» в неймспейсе политики
+    return selectorIsEmpty(peer.podSelector) ? ['pod:any'] : selectorSigns(peer.podSelector, 'pod');
+  }
+  // cluster: неймспейс-селектор + (опционально) pod-селектор
+  const signs = [];
+  signs.push(...(selectorIsEmpty(peer.namespaceSelector)
+    ? ['namespace:any']
+    : selectorSigns(peer.namespaceSelector, 'namespace')));
+  if (peer.podSelector !== undefined) {
+    signs.push(...(selectorIsEmpty(peer.podSelector) ? ['pod:any'] : selectorSigns(peer.podSelector, 'pod')));
+  }
+  return signs;
+}
+
+function columnModel(state, dir) {
+  const spec = isPlainObject(state?.spec) ? state.spec : {};
+  const rules = Array.isArray(dir === 'ingress' ? spec.ingress : spec.egress)
+    ? (dir === 'ingress' ? spec.ingress : spec.egress)
+    : [];
+  const type = dir === 'ingress' ? 'Ingress' : 'Egress';
+  const restricted = Array.isArray(spec.policyTypes) && spec.policyTypes.includes(type);
+  if (!restricted) {
+    return { mode: 'unrestricted', chips: [], denyAll: false, hiddenRulesCount: rules.length };
+  }
+  const peerKey = dir === 'ingress' ? 'from' : 'to';
+  const chips = [];
+  rules.forEach((rule, i) => {
+    if (!isPlainObject(rule)) return;
+    const items = Array.isArray(rule[peerKey]) ? rule[peerKey] : [];
+    const ports = Array.isArray(rule.ports) ? rule.ports : [];
+    if (items.length === 0) {
+      chips.push({ ruleIdx: i, itemIdx: -1, peer: undefined, zone: 'any', signs: [], ports });
+    } else {
+      items.forEach((peer, j) => {
+        chips.push({ ruleIdx: i, itemIdx: j, peer, zone: classifyPeer(peer), signs: peerSigns(peer), ports });
+      });
+    }
+  });
+  return { mode: 'restricted', chips, denyAll: rules.length === 0, hiddenRulesCount: 0 };
+}
+
+window.NPE.classifyPeer = classifyPeer;
+window.NPE.peerSigns = peerSigns;
+window.NPE.columnModel = columnModel;
+
+// ===== состояние и рендер =====
+let state = null;
+let syncTimer = null;
+
+function getState() {
+  return state;
+}
+
+// ===== DOM-рендер схемы =====
+const ZONES = [
+  { zone: 'outside', match: 'ipBlock', title: 'Outside cluster' },
+  { zone: 'sameNs', title: 'In Namespace' },
+  { zone: 'cluster', title: 'In Cluster' },
+];
+
+// дефолтные цели для карточек зон: показываются под чипами реальных правил
+const DEFAULT_TARGETS = {
+  ingress: {
+    outside: ['Any endpoint'],
+    sameNs: ['Everything in the namespace'],
+    cluster: ['Everything in the cluster'],
+  },
+  egress: {
+    outside: ['Any endpoint'],
+    sameNs: ['Everything in the namespace'],
+    cluster: ['Rest of the traffic', 'Kubernetes DNS'],
+  },
+};
+
+// какая форма чипа полностью покрывает какую дефолтную цель: цель скрывается
+// (вместе со стрелкой), если в этой же зоне есть чип, чей охват совпадает с целью;
+// форма чипа определяется через inferTemplate по шаблону
+const TARGET_COVER_TPL = {
+  'Any endpoint': 'anyEndpoint',
+  'Everything in the namespace': 'anyPod',
+  'Everything in the cluster': 'everything',
+  'Rest of the traffic': 'everything',
+  'Kubernetes DNS': 'k8sDns',
+};
+
+// цель «Kubernetes DNS» — узкая (это и есть DNS-трафик): покрывается правилом
+// формы kube-dns, если его порты включают DNS-порты 53/udp+53/tcp либо портов нет
+// вовсе (тогда покрываются все). Широкие цели («Any endpoint», «Everything…»)
+// по-прежнему требуют чипа БЕЗ портов — они покрывают весь трафик, а правило с
+// портами лишь его часть.
+function chipCoversTarget(chip, dir, zone, target) {
+  if (chip.zone !== zone || chip.peer === undefined) return false;
+  const coverTpl = TARGET_COVER_TPL[target];
+  if (inferTemplate(dir, zone, chip.peer) !== coverTpl) return false;
+  const ports = Array.isArray(chip.ports) ? chip.ports : [];
+  if (coverTpl !== 'k8sDns') return ports.length === 0;
+  if (ports.length === 0) return true;
+  const hasProto = proto => ports.some(p => isPlainObject(p) && p.protocol === proto && Number(p.port) === 53);
+  return hasProto('UDP') && hasProto('TCP');
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function togglePolicyType(type, on) {
+  const cur = Array.isArray(state.spec.policyTypes) ? [...state.spec.policyTypes] : [];
+  const idx = cur.indexOf(type);
+  if (on && idx === -1) {
+    state.spec.policyTypes = POLICY_TYPES.filter(t => cur.includes(t) || t === type);
+  } else if (!on && idx !== -1) {
+    cur.splice(idx, 1);
+    state.spec.policyTypes = cur;
+  }
+  setState(state);
+}
+
+// лимит видимой длины пилла: длинный текст обрезаем многоточием,
+// полный текст дублируем в title (иначе текст вылезает за границы колонки)
+const SIGN_LIMIT = 50;
+function setPillText(el, text) {
+  const long = text.length > SIGN_LIMIT;
+  el.textContent = long ? text.slice(0, SIGN_LIMIT - 1) + '…' : text;
+  if (long) el.title = text;
+}
+
+function buildChip(dir, chip) {
+  const chipEl = document.createElement('div');
+  chipEl.className = 'chip';
+  chipEl.dataset.ruleIdx = String(chip.ruleIdx);
+  chipEl.dataset.itemIdx = String(chip.itemIdx);
+  // признаки правила — отдельные пиллы с префиксом (namespace:/pod:/cidr:/!cidr:)
+  for (const sign of Array.isArray(chip.signs) ? chip.signs : []) {
+    const sEl = document.createElement('span');
+    sEl.className = 'chip-sign';
+    setPillText(sEl, sign);
+    chipEl.appendChild(sEl);
+  }
+  // порты правила — отдельный пилл;
+  // если порты не указаны, показываем «0/any» (все порты, любой протокол)
+  const portsEl = document.createElement('span');
+  portsEl.className = 'chip-ports';
+  setPillText(portsEl, (Array.isArray(chip.ports) && chip.ports.length)
+    ? portsToText(chip.ports)
+    : '0/any');
+  chipEl.appendChild(portsEl);
+  const editBtn = document.createElement('button');
+  editBtn.className = 'chip-edit';
+  editBtn.type = 'button';
+  editBtn.textContent = '✎';
+  editBtn.setAttribute('aria-label', 'Edit rule');
+  editBtn.dataset.ruleIdx = String(chip.ruleIdx);
+  editBtn.dataset.itemIdx = String(chip.itemIdx);
+  editBtn.addEventListener('click', () => openRuleModal(dir, { ruleIdx: chip.ruleIdx, itemIdx: chip.itemIdx }));
+  const removeBtn = document.createElement('button');
+  removeBtn.className = 'chip-remove';
+  removeBtn.type = 'button';
+  removeBtn.textContent = '✕';
+  removeBtn.setAttribute('aria-label', 'Remove rule from zone');
+  removeBtn.addEventListener('click', () => removeChipItem(dir, chip));
+  chipEl.appendChild(editBtn);
+  chipEl.appendChild(removeBtn);
+  return chipEl;
+}
+
+function removeChipItem(dir, chip) {
+  if (!state || !isPlainObject(state.spec)) return;
+  const arr = dir === 'ingress' ? state.spec.ingress : state.spec.egress;
+  if (!Array.isArray(arr) || !isPlainObject(arr[chip.ruleIdx])) return;
+  const rule = arr[chip.ruleIdx];
+  const peerKey = dir === 'ingress' ? 'from' : 'to';
+  const items = Array.isArray(rule[peerKey]) ? rule[peerKey] : null;
+  if (!items || chip.itemIdx < 0 || chip.itemIdx >= items.length) return;
+  const next = items.filter((_, j) => j !== chip.itemIdx);
+  if (next.length === 0) delete rule[peerKey];
+  else rule[peerKey] = next;
+  setState(state);
+}
+
+function buildColumn(dir) {
+  const model = columnModel(state, dir);
+  const col = document.createElement('div');
+  col.className = 'col';
+  col.dataset.dir = dir;
+  const inner = document.createElement('div');
+  inner.className = 'col-inner';
+
+  for (const z of ZONES) {
+    const card = document.createElement('div');
+    card.className = 'slice-card';
+    card.dataset.dir = dir;
+    card.dataset.zone = z.zone;
+    // шапка: заголовок слева, кнопка «+ Add rule» справа
+    const head = document.createElement('div');
+    head.className = 'slice-card-head';
+    const h3 = document.createElement('h3');
+    h3.textContent = z.title;
+    head.appendChild(h3);
+    const addBtn = document.createElement('button');
+    addBtn.className = 'add-rule-btn';
+    addBtn.type = 'button';
+    addBtn.dataset.dir = dir;
+    addBtn.dataset.zone = z.zone;
+    addBtn.textContent = '+ Add rule';
+    // меню шаблонов группы под кнопкой; повторный клик — закрыть
+    addBtn.addEventListener('click', () => {
+      const wasOpen = !!head.querySelector('.rule-template-menu');
+      closeTplMenus();
+      if (wasOpen) return;
+      const menu = document.createElement('div');
+      menu.className = 'rule-template-menu';
+      for (const [tplId, label] of templatesFor(dir, z.zone)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'tpl-item';
+        b.dataset.tpl = tplId;
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          closeTplMenus();
+          openRuleModal(dir, { zone: z.zone, template: tplId });
+        });
+        menu.appendChild(b);
+      }
+      head.appendChild(menu);
+    });
+    head.appendChild(addBtn);
+    card.appendChild(head);
+    // чипы реальных правил этой зоны (сверху)
+    const list = document.createElement('div');
+    list.className = 'chip-list';
+    const matchZone = z.match || z.zone;
+    for (const chip of model.chips) {
+      if (chip.zone === matchZone) list.appendChild(buildChip(dir, chip));
+    }
+    if (list.children.length) card.appendChild(list);
+    // дефолтные цели (ниже чипов): цель скрывается, если в этой же зоне есть чип,
+    // полностью покрывающий цель (chipCoversTarget); стрелка скрытой цели
+    // исчезает автоматически — стрелки рисуются по элементам .default-target
+    const targets = (DEFAULT_TARGETS[dir][z.zone] || []).filter(t =>
+      !model.chips.some(chip => chipCoversTarget(chip, dir, matchZone, t)));
+    if (targets.length) {
+      const tWrap = document.createElement('div');
+      tWrap.className = 'default-targets';
+      for (const t of targets) {
+        const tEl = document.createElement('div');
+        tEl.className = 'default-target';
+        tEl.textContent = t;
+        tWrap.appendChild(tEl);
+      }
+      card.appendChild(tWrap);
+    }
+    inner.appendChild(card);
+  }
+  col.appendChild(inner);
+  return col;
+}
+
+// замок политики по умолчанию: зелёный открытый (разрешает) / красный закрытый (запрещает)
+function buildLockSvg(open) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '18');
+  svg.setAttribute('aria-hidden', 'true');
+  const body = document.createElementNS(SVG_NS, 'rect');
+  body.setAttribute('x', '5');
+  body.setAttribute('y', '10.5');
+  body.setAttribute('width', '14');
+  body.setAttribute('height', '9.5');
+  body.setAttribute('rx', '2');
+  body.setAttribute('fill', 'currentColor');
+  svg.appendChild(body);
+  const shackle = document.createElementNS(SVG_NS, 'path');
+  // закрытый: обе ножки вставлены в корпус; открытый: правая ножка приподнята
+  shackle.setAttribute('d', open
+    ? 'M8 10.5 V7.5 a4 4 0 0 1 8 0'
+    : 'M8 10.5 V7.5 a4 4 0 0 1 8 0 V10.5');
+  shackle.setAttribute('fill', 'none');
+  shackle.setAttribute('stroke', 'currentColor');
+  shackle.setAttribute('stroke-width', '2');
+  shackle.setAttribute('stroke-linecap', 'round');
+  svg.appendChild(shackle);
+  return svg;
+}
+
+function buildLockButton(dir) {
+  const type = dir === 'ingress' ? 'Ingress' : 'Egress';
+  const has = Array.isArray(state.spec.policyTypes) && state.spec.policyTypes.includes(type);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'lock-btn ' + (has ? 'lock-closed' : 'lock-open');
+  btn.dataset.dir = dir;
+  const label = `${type}: ${has ? 'denied' : 'allowed'} by default (click to toggle)`;
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  btn.appendChild(buildLockSvg(!has));
+  btn.addEventListener('click', () => {
+    const now = Array.isArray(state.spec.policyTypes) && state.spec.policyTypes.includes(type);
+    togglePolicyType(type, !now);
+  });
+  return btn;
+}
+
+// карандаш + надпись «Edit»: открывает модалку правки политики
+function buildEditButton() {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'pod-edit';
+  btn.className = 'pod-edit-btn';
+  btn.title = 'Edit';
+  btn.setAttribute('aria-label', 'Edit');
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(SVG_NS, 'path');
+  p.setAttribute('d', 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z');
+  p.setAttribute('fill', 'currentColor');
+  svg.appendChild(p);
+  btn.appendChild(svg);
+  const label = document.createElement('span');
+  label.textContent = 'Edit';
+  btn.appendChild(label);
+  btn.addEventListener('click', () => openEditModal());
+  return btn;
+}
+
+// целевой блок: серая apiVersion + кнопка Edit справа, строка «namespace / name»,
+// разделитель «Pod selector» (замки policy — на одном уровне с ним) и блоки-лейблы
+function buildPodCard() {
+  const card = document.createElement('div');
+  card.id = 'pod-card';
+
+  const meta = isPlainObject(state.metadata) ? state.metadata : {};
+  const podMeta = document.createElement('div');
+  podMeta.className = 'pod-meta';
+
+  // строка apiVersion: только значение, серым; справа кнопка Edit (карандаш + текст)
+  const apiRow = document.createElement('div');
+  apiRow.className = 'pod-meta-row pod-apirow';
+  const api = document.createElement('span');
+  api.className = 'pod-value';
+  api.id = 'pod-apiversion';
+  api.textContent = state.apiVersion || API_VERSION;
+  apiRow.appendChild(api);
+  apiRow.appendChild(buildEditButton());
+  podMeta.appendChild(apiRow);
+
+  // строка «namespace / name» (без namespace — только имя)
+  const nameRow = document.createElement('div');
+  nameRow.className = 'pod-meta-row';
+  const hasNs = typeof meta.namespace === 'string' && meta.namespace;
+  if (hasNs) {
+    const ns = document.createElement('span');
+    ns.className = 'pod-value';
+    ns.id = 'pod-ns';
+    ns.textContent = meta.namespace;
+    nameRow.appendChild(ns);
+    const sep = document.createElement('span');
+    sep.className = 'pod-sep';
+    sep.textContent = ' / ';
+    nameRow.appendChild(sep);
+  }
+  const name = document.createElement('span');
+  name.className = 'pod-value';
+  name.id = 'pod-name';
+  name.textContent = typeof meta.name === 'string' && meta.name ? meta.name : '(no name)';
+  nameRow.appendChild(name);
+  podMeta.appendChild(nameRow);
+
+  card.appendChild(podMeta);
+
+  // разделитель «Pod selector» на всю ширину; замки — внутри строки,
+  // по вертикали центр совпадает с подписью
+  const divRow = document.createElement('div');
+  divRow.className = 'pod-divider-row';
+  divRow.appendChild(buildLockButton('ingress'));
+  divRow.appendChild(buildLockButton('egress'));
+  const divider = document.createElement('div');
+  divider.className = 'pod-selector-divider';
+  divider.id = 'pod-selector-divider';
+  divider.textContent = 'Pod selector';
+  divRow.appendChild(divider);
+  card.appendChild(divRow);
+
+  const labels = document.createElement('div');
+  labels.className = 'pod-labels';
+  labels.id = 'pod-labels';
+  // селектор целевого пода — те же пиллы, что и в чипах правил:
+  // pod:k=v / pod:key op [vals]; пустой селектор → pod:any
+  const podSel = state.spec.podSelector;
+  const signs = selectorIsEmpty(podSel) ? ['pod:any'] : selectorSigns(podSel, 'pod');
+  for (const sign of signs) {
+    const s = document.createElement('span');
+    s.className = 'chip-sign';
+    setPillText(s, sign);
+    labels.appendChild(s);
+  }
+  card.appendChild(labels);
+
+  return card;
+}
+
+// ортогональная линия трафика: изгиб под прямым углом со скруглением ~10px;
+// последний участок входит в блок (или выходит из него) перпендикулярно его грани
+// xb — x-координата вертикального участка (локтя), подбирается около края целевого блока
+function elbowPath(x1, y1, x2, y2, xb) {
+  const dy = y2 - y1;
+  if (Math.abs(dy) < 2) return `M ${x1} ${y1} L ${x2} ${y2}`;
+  const sx = Math.sign(x2 - x1);
+  const sy = Math.sign(dy);
+  const lo = Math.min(x1, x2) + 1;
+  const hi = Math.max(x1, x2) - 1;
+  const bx = Math.max(lo, Math.min(xb, hi));
+  const legH = Math.min(Math.abs(bx - x1), Math.abs(x2 - bx));
+  const R = Math.min(10, Math.abs(dy) / 2, legH);
+  if (R < 1) return `M ${x1} ${y1} L ${x2} ${y2}`;
+  const s1 = sx * sy > 0 ? 1 : 0;
+  const s2 = sx * sy > 0 ? 0 : 1;
+  return `M ${x1} ${y1} L ${bx - sx * R} ${y1}` +
+    ` A ${R} ${R} 0 0 ${s1} ${bx} ${y1 + sy * R}` +
+    ` L ${bx} ${y2 - sy * R}` +
+    ` A ${R} ${R} 0 0 ${s2} ${bx + sx * R} ${y2}` +
+    ` L ${x2} ${y2}`;
+}
+
+// путь «строка → шина → общая точка» (ingress): горизонтальный отход от грани
+// блока, один скруглённый угол на вертикальной шине xB и вертикаль к общей
+// точке (xB, yJ). Наконечника нет — это линия схода, а не стрелка
+function busFeedPath(x1, y1, xB, yJ) {
+  const dy = yJ - y1;
+  if (Math.abs(dy) < 2) return `M ${x1} ${y1} L ${xB} ${y1}`;
+  const sx = Math.sign(xB - x1);
+  const sy = Math.sign(dy);
+  const R = Math.min(10, Math.abs(dy) / 2, Math.abs(xB - x1));
+  if (R < 1) return `M ${x1} ${y1} L ${xB} ${y1} L ${xB} ${yJ}`;
+  const s1 = sx * sy > 0 ? 1 : 0;
+  return `M ${x1} ${y1} L ${xB - sx * R} ${y1} A ${R} ${R} 0 0 ${s1} ${xB} ${y1 + sy * R} L ${xB} ${yJ}`;
+}
+
+function drawArrows() {
+  const diagram = document.getElementById('diagram');
+  if (!diagram) return;
+  let svg = diagram.querySelector('#arrows');
+  if (!svg) {
+    svg = document.createElementNS(SVG_NS, 'svg');
+    svg.id = 'arrows';
+    const defs = document.createElementNS(SVG_NS, 'defs');
+    for (const [mid, fill] of [['arrow-head', '#0f9960'], ['arrow-head-deny', '#da1e28']]) {
+      const marker = document.createElementNS(SVG_NS, 'marker');
+      marker.setAttribute('id', mid);
+      marker.setAttribute('viewBox', '0 0 10 10');
+      marker.setAttribute('refX', '9');
+      marker.setAttribute('refY', '5');
+      marker.setAttribute('markerWidth', '7');
+      marker.setAttribute('markerHeight', '7');
+      marker.setAttribute('orient', 'auto-start-reverse');
+      const mp = document.createElementNS(SVG_NS, 'path');
+      mp.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z');
+      mp.setAttribute('fill', fill);
+      marker.appendChild(mp);
+      defs.appendChild(marker);
+    }
+    svg.appendChild(defs);
+    diagram.appendChild(svg);
+  }
+  for (const child of [...svg.children]) {
+    if (child.tagName !== 'defs') svg.removeChild(child);
+  }
+
+  const dRect = diagram.getBoundingClientRect();
+  const podEl = document.getElementById('pod-card');
+  const podRect = podEl ? podEl.getBoundingClientRect() : null;
+  const zeroMode = (dRect.width === 0 && dRect.height === 0) || !podRect || (podRect.width === 0 && podRect.height === 0);
+  const FB = { zoneY: [90, 200, 310], leftX: 210, podLeft: 430, podRight: 570, rightX: 790 };
+
+  const rel = r => ({
+    left: r.left - dRect.left, top: r.top - dRect.top,
+    right: r.right - dRect.left, bottom: r.bottom - dRect.top,
+  });
+
+  const dirModel = { ingress: columnModel(state, 'ingress'), egress: columnModel(state, 'egress') };
+
+  // статус подводящего ствола/стрелки: уровень всего направления
+  function sideArrowState(dir) {
+    const model = dirModel[dir];
+    if (model.mode === 'unrestricted') return 'ok';
+    if (model.denyAll) return 'deny';
+    return model.chips.length ? 'ok' : 'deny';
+  }
+  const dirState = { ingress: sideArrowState('ingress'), egress: sideArrowState('egress') };
+
+  // статус отдельной строки: когда запрет по умолчанию включён (замок закрыт),
+  // дефолтные цели — deny (по умолчанию запрещено), чипы реальных правил — ok
+  // (явное разрешение); без ограничений всё ok
+  const rowArrowState = (dir, kind) =>
+    dirModel[dir].mode === 'unrestricted' ? 'ok' : (kind === 'default' ? 'deny' : 'ok');
+
+  // стрелки идут от каждого блока-строки в карточках зон: чип реального правила
+  // и каждая дефолтная цель. Строки собираются по направлениям в DOM-порядке
+  // (сверху вниз): сначала чипы карточки, затем её дефолтные цели.
+  const rowSources = { ingress: [], egress: [] };
+  for (const card of diagram.querySelectorAll('.slice-card')) {
+    const dir = card.dataset.dir;
+    if (!rowSources[dir]) continue;
+    for (const el of card.querySelectorAll('.chip, .default-target')) {
+      rowSources[dir].push({
+        el,
+        zone: card.dataset.zone,
+        kind: el.classList.contains('default-target') ? 'default' : 'chip',
+      });
+    }
+  }
+
+  // вариант А (согласовано 2026-12-14):
+  // ingress — каждая строка отходит от своей грани, сгибается на вертикальной
+  // шине у pod и сходится в ОДНУ общую точку на уровне замка; из общей точки
+  // одна подводящая стрелка (с наконечником) входит в замок.
+  // egress — все стрелки выходят из замка общим стволом, поднимаются/опускаются
+  // до уровня своей строки и входят в неё по прямой (наконечник у строки).
+  // Замки лежат на границе pod-блока, поэтому геометрия считается от их rect.
+  const BUS_IN = 20;    // от грани замка ingress до вертикальной шины
+  const BUS_OUT = 18;   // от грани замка egress до точки выхода ствола
+  const LOCK_HALF = 16; // синтетическая полуширина замка для zeroMode (jsdom)
+  const mkPath = (d, dir, zone, st, marker) => {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    path.dataset.dir = dir;
+    if (zone) path.dataset.zone = zone;
+    path.setAttribute('class', `arrow arrow-${st}`);
+    if (marker) path.setAttribute('marker-end', marker);
+    svg.appendChild(path);
+    return path;
+  };
+  const headFor = st => (st === 'deny' ? 'url(#arrow-head-deny)' : 'url(#arrow-head)');
+
+  // геометрия стороны: центр/грань замка (в zeroMode — синтетика от FB)
+  function lockSide(dir) {
+    const el = diagram.querySelector(`.lock-btn[data-dir="${dir}"]`);
+    const lr = el && !zeroMode ? rel(el.getBoundingClientRect()) : null;
+    return lr
+      ? { cy: (lr.top + lr.bottom) / 2, edge: dir === 'ingress' ? lr.left : lr.right }
+      : { cy: 250, edge: dir === 'ingress' ? FB.podLeft - LOCK_HALF : FB.podRight + LOCK_HALF };
+  }
+
+  // ---- ingress: строка → шина → общая точка; затем одна стрелка в замок
+  {
+    const { cy, edge } = lockSide('ingress');
+    const busX = edge - BUS_IN;
+    rowSources.ingress.forEach((rowObj, i) => {
+      const r = zeroMode ? null : rel(rowObj.el.getBoundingClientRect());
+      const x1 = r ? r.right : FB.leftX;
+      const y1 = r ? r.top + (r.bottom - r.top) / 2 : 60 + i * 45;
+      if (![x1, y1, busX, cy].every(Number.isFinite)) return;
+      // статус строки: при закрытом замке дефолтные цели — deny, чипы — ok
+      const p = mkPath(busFeedPath(x1, y1, busX, cy), 'ingress', rowObj.zone, rowArrowState('ingress', rowObj.kind), null);
+      p.dataset.kind = rowObj.kind;
+    });
+    // подводящая стрелка: общая точка → грань замка (единственный наконечник ingress);
+    // статус — на уровне направления
+    if ([busX, cy, edge].every(Number.isFinite)) {
+      const feed = mkPath(`M ${busX} ${cy} L ${edge - 1} ${cy}`, 'ingress', null, dirState.ingress, headFor(dirState.ingress));
+      feed.dataset.role = 'feed';
+    }
+  }
+
+  // ---- egress: ствол от замка → вертикаль до уровня строки → прямой вход в строку
+  {
+    const { cy, edge } = lockSide('egress');
+    const busX = edge + BUS_OUT;
+    rowSources.egress.forEach((rowObj, i) => {
+      const r = zeroMode ? null : rel(rowObj.el.getBoundingClientRect());
+      const x2 = r ? r.left : FB.rightX;
+      const y2 = r ? r.top + (r.bottom - r.top) / 2 : 60 + i * 45;
+      if (![edge, cy, busX, x2, y2].every(Number.isFinite)) return;
+      const st = rowArrowState('egress', rowObj.kind);
+      const p = mkPath(elbowPath(edge, cy, x2, y2, busX), 'egress', rowObj.zone, st, headFor(st));
+      p.dataset.kind = rowObj.kind;
+    });
+  }
+}
+
+function render() {
+  if (!state) return;
+  const viz = document.getElementById('viz');
+  if (!viz) return;
+  let diagram = document.getElementById('diagram');
+  if (!diagram) {
+    diagram = document.createElement('div');
+    diagram.id = 'diagram';
+    viz.appendChild(diagram);
+  }
+  diagram.innerHTML = '';
+  diagram.appendChild(buildColumn('ingress'));
+  diagram.appendChild(buildPodCard());
+  diagram.appendChild(buildColumn('egress'));
+  drawArrows();
+  syncYamlPanel();
+  refreshYamlValidation();
+}
+
+// живая валидация схемы NetworkPolicy: ошибки видны сразу после любого изменения state
+function refreshYamlValidation() {
+  const box = document.getElementById('yaml-errors');
+  if (!box || !state) return;
+  let errors = [];
+  try {
+    errors = validatePolicy(state) || [];
+  } catch (e) {
+    errors = [];
+  }
+  box.textContent = '';
+  if (!errors.length) {
+    box.hidden = true;
+    return;
+  }
+  for (const msg of errors) {
+    const item = document.createElement('div');
+    item.className = 'yaml-validation-item';
+    item.textContent = '• ' + msg;
+    box.appendChild(item);
+  }
+  box.hidden = false;
+}
+
+function showBanner(text) {
+  let el = document.getElementById('url-error');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'url-error';
+    document.body.prepend(el);
+  }
+  el.textContent = text;
+  el.hidden = false;
+}
+
+function syncUrlNow() {
+  if (!state) return;
+  try {
+    history.replaceState(null, '', buildShareUrl(location.href, state));
+  } catch (e) {
+    // file:// и прочие opaque origin — молча продолжаем без URL-синхронизации
+  }
+}
+
+function scheduleUrlSync() {
+  if (syncTimer) clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncUrlNow, 300);
+}
+
+function setState(policy) {
+  const r = normalizePolicy(policy);
+  if (r.ok) {
+    state = r.policy;
+  } else {
+    showBanner(`Policy not recognized: ${r.error}`);
+    state = createSamplePolicy();
+  }
+  render();
+  scheduleUrlSync();
+}
+
+// ===== живая YAML-панель =====
+let yamlPanelBound = false;
+
+function syncYamlPanel() {
+  const ta = document.getElementById('yaml-text');
+  if (!ta || !state) return;
+  // не перезаписываем текст, пока пользователь редактирует его вручную
+  if (document.activeElement !== ta) {
+    const yaml = policyToYaml(state);
+    if (ta.value !== yaml) ta.value = yaml;
+    // значение каноническое (валидное) — ошибку парсинга черновика снимаем
+    const err = document.getElementById('yaml-error');
+    if (err && !err.hidden) { err.textContent = ''; err.hidden = true; }
+  }
+  // слой подсветки ВСЕГДА должен соответствовать содержимому textarea:
+  // после обновления страницы браузер восстанавливает значение поля без input-события
+  renderYamlHighlight();
+}
+
+// ===== подсветка YAML (Prism) и номера строк =====
+let yamlLastRendered = null;
+
+function escapeYamlText(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function renderYamlHighlight() {
+  const ta = document.getElementById('yaml-text');
+  const code = document.getElementById('yaml-code-inner');
+  const gutter = document.getElementById('yaml-gutter-inner');
+  if (!ta || !code || !gutter) return;
+  const text = ta.value;
+  if (text === yamlLastRendered) return; // идемпотентно: слой уже соответствует
+  yamlLastRendered = text;
+  let html;
+  try {
+    const P = window.Prism;
+    if (P && P.languages && P.languages.yaml && typeof P.highlight === 'function') {
+      html = P.highlight(text, P.languages.yaml, 'yaml');
+    } else {
+      html = escapeYamlText(text);
+    }
+  } catch (e) {
+    html = escapeYamlText(text);
+  }
+  // завершающая новая строка — чтобы последняя (в т.ч. пустая) строка имела высоту
+  code.innerHTML = html + '\n';
+  const lines = text.split('\n').length;
+  let nums = '';
+  for (let i = 1; i <= lines; i++) nums += i + '\n';
+  gutter.textContent = nums;
+  syncYamlScroll();
+}
+
+function syncYamlScroll() {
+  const ta = document.getElementById('yaml-text');
+  if (!ta) return;
+  const hl = document.getElementById('yaml-highlight');
+  if (hl) {
+    hl.scrollTop = ta.scrollTop;
+    hl.scrollLeft = ta.scrollLeft;
+  }
+  const gutter = document.getElementById('yaml-gutter-inner');
+  if (gutter) gutter.style.transform = `translateY(${-ta.scrollTop}px)`;
+}
+
+function bindYamlPanel() {
+  const ta = document.getElementById('yaml-text');
+  if (!ta || yamlPanelBound) return;
+  yamlPanelBound = true;
+  const err = document.getElementById('yaml-error');
+  const applyDraft = () => {
+    renderYamlHighlight();
+    const r = yamlToPolicy(ta.value);
+    if (!r.ok) {
+      err.textContent = r.error;
+      err.hidden = false;
+      return;
+    }
+    err.textContent = '';
+    err.hidden = true;
+    setState(r.policy);
+  };
+  ta.addEventListener('input', applyDraft);
+  ta.addEventListener('keydown', e => {
+    // Enter переносит строку с сохранением отступа текущей строки (поведение редактора кода)
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    const start = ta.selectionStart;
+    const end = ta.selectionEnd;
+    if (typeof start !== 'number' || typeof end !== 'number' || start !== end) return;
+    const text = ta.value;
+    const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+    const indent = /^[ \t]*/.exec(text.slice(lineStart, start))[0];
+    if (!indent) return; // отступа нет — оставляем нативное поведение
+    e.preventDefault();
+    ta.value = text.slice(0, start) + '\n' + indent + text.slice(end);
+    ta.selectionStart = ta.selectionEnd = start + 1 + indent.length;
+    applyDraft();
+  });
+  ta.addEventListener('scroll', syncYamlScroll);
+  ta.addEventListener('blur', () => {
+    // валидный текст нормализуем до канонического; невалидный — сохраняем как черновик
+    if (yamlToPolicy(ta.value).ok) syncYamlPanel();
+  });
+}
+
+// ===== ресайзер панели YAML =====
+const YAML_PANEL_MIN = 100;
+const VIZ_MIN = 160;
+const SPLIT_STORAGE_KEY = 'npe-yaml-panel-px';
+
+function restoreYamlPanelSize() {
+  const panel = document.getElementById('yaml-panel');
+  if (!panel) return;
+  let px = null;
+  try { px = parseInt(localStorage.getItem(SPLIT_STORAGE_KEY), 10); } catch (e) { /* file:// и приватный режим */ }
+  if (Number.isFinite(px) && px > 0) panel.style.flex = `0 0 ${px}px`;
+}
+
+function bindResizer() {
+  const rz = document.getElementById('panel-resizer');
+  const panel = document.getElementById('yaml-panel');
+  if (!rz || !panel) return;
+  let dragging = false;
+
+  rz.addEventListener('mousedown', e => {
+    e.preventDefault();
+    dragging = true;
+    rz.classList.add('active');
+    document.body.style.userSelect = 'none';
+  });
+
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const h = window.innerHeight - e.clientY;
+    const max = Math.max(YAML_PANEL_MIN, window.innerHeight - VIZ_MIN);
+    const clamped = Math.min(max, Math.max(YAML_PANEL_MIN, h));
+    panel.style.flex = `0 0 ${clamped}px`;
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    rz.classList.remove('active');
+    document.body.style.userSelect = '';
+    const m = /(\d+)px/.exec(panel.style.flex || '');
+    if (m) {
+      try { localStorage.setItem(SPLIT_STORAGE_KEY, m[1]); } catch (e) { /* молча */ }
+    }
+  });
+}
+
+window.NPE.policyToYaml = policyToYaml;
+window.NPE.yamlToPolicy = yamlToPolicy;
+window.NPE.toBase64Url = toBase64Url;
+window.NPE.fromBase64Url = fromBase64Url;
+window.NPE.buildShareUrl = buildShareUrl;
+window.NPE.readPolicyFromSearch = readPolicyFromSearch;
+window.NPE.getState = getState;
+window.NPE.setState = setState;
+window.NPE.render = render;
+window.NPE.syncUrlNow = syncUrlNow;
+
+// ===== модалки: общие билдеры редакторов селектора =====
+function deepCopy(v) {
+  return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+}
+
+function makeButton(cls, text, onClick, id) {
+  const b = document.createElement('button');
+  b.className = cls;
+  if (id) b.id = id;
+  b.type = 'button';
+  b.textContent = text;
+  if (onClick) b.addEventListener('click', onClick);
+  return b;
+}
+
+function buildLabelsEditor(container, labelsObj, onChange) {
+  container.innerHTML = '';
+  const labels = isPlainObject(labelsObj) ? labelsObj : {};
+  const entries = Object.entries(labels);
+  const rows = entries.length ? entries : [['', '']];
+
+  function collect() {
+    const obj = {};
+    for (const r of [...container.querySelectorAll('.label-row')]) {
+      const key = r.querySelector('.label-key').value.trim();
+      const val = r.querySelector('.label-val').value;
+      if (key) obj[key] = val;
+    }
+    onChange(obj);
+    const rowsEls = [...container.querySelectorAll('.label-row')];
+    const last = rowsEls[rowsEls.length - 1];
+    if (last && (last.querySelector('.label-key').value || last.querySelector('.label-val').value)) {
+      container.appendChild(makeLabelRow('', ''));
+    }
+  }
+
+  function makeLabelRow(k, v) {
+    const row = document.createElement('div');
+    row.className = 'label-row';
+    const ki = document.createElement('input');
+    ki.className = 'label-key';
+    ki.type = 'text';
+    ki.placeholder = 'app';
+    ki.value = k;
+    const vi = document.createElement('input');
+    vi.className = 'label-val';
+    vi.type = 'text';
+    vi.placeholder = 'frontend';
+    vi.value = v;
+    const del = makeButton('label-del', '✕', () => { row.remove(); collect(); });
+    del.setAttribute('aria-label', 'Remove label');
+    ki.addEventListener('input', collect);
+    vi.addEventListener('input', collect);
+    row.appendChild(ki);
+    row.appendChild(vi);
+    row.appendChild(del);
+    return row;
+  }
+
+  for (const [k, v] of rows) container.appendChild(makeLabelRow(k, v));
+}
+
+function buildExprsEditor(container, exprsArr, onChange) {
+  container.innerHTML = '';
+  const exprs = Array.isArray(exprsArr) ? exprsArr : [];
+  const rows = exprs.length ? exprs : [null];
+
+  function collect() {
+    const arr = [];
+    for (const r of [...container.querySelectorAll('.expr-row')]) {
+      const key = r.querySelector('.expr-key').value.trim();
+      if (!key) continue;
+      const op = r.querySelector('.expr-op').value;
+      const e = { key, operator: op };
+      if (op === 'In' || op === 'NotIn') {
+        e.values = r.querySelector('.expr-values').value.split(',').map(s => s.trim()).filter(Boolean);
+      }
+      arr.push(e);
+    }
+    onChange(arr);
+  }
+
+  function makeExprRow(e) {
+    const row = document.createElement('div');
+    row.className = 'expr-row';
+    const ki = document.createElement('input');
+    ki.className = 'expr-key';
+    ki.type = 'text';
+    ki.placeholder = 'app';
+    ki.value = e && typeof e.key === 'string' ? e.key : '';
+    const op = document.createElement('select');
+    op.className = 'expr-op';
+    for (const o of OPERATORS) {
+      const opt = document.createElement('option');
+      opt.value = o;
+      opt.textContent = o;
+      op.appendChild(opt);
+    }
+    op.value = e && OPERATORS.includes(e.operator) ? e.operator : 'In';
+    const vi = document.createElement('input');
+    vi.className = 'expr-values';
+    vi.type = 'text';
+    vi.placeholder = 'e.g. frontend, backend';
+    vi.value = e && Array.isArray(e.values) ? e.values.join(',') : '';
+    const del = makeButton('expr-del', '✕', () => { row.remove(); collect(); });
+    del.setAttribute('aria-label', 'Remove expression');
+    ki.addEventListener('input', collect);
+    vi.addEventListener('input', collect);
+    op.addEventListener('change', collect);
+    row.appendChild(ki);
+    row.appendChild(op);
+    row.appendChild(vi);
+    row.appendChild(del);
+    return row;
+  }
+
+  for (const e of rows) container.appendChild(makeExprRow(e));
+  container.appendChild(makeButton('btn-add-expr', 'Add expression', () => {
+    container.insertBefore(makeExprRow(null), container.querySelector('.btn-add-expr'));
+  }));
+}
+
+// ===== модалка правила: шаблоны по группам =====
+// Не каждая группа может добавить любое правило: у каждой группы свой список
+// шаблонов; шаблон задаёт пресет peer'а (и портов) и состав полей формы.
+const RULE_TEMPLATES = {
+  ingress: {
+    outside: [['anyEndpoint', 'From any endpoint'], ['cidr', 'From CIDR']],
+    sameNs: [['anyPod', 'From any pod'], ['specificPods', 'From specific pods']],
+    cluster: [
+      ['everything', 'From everything in the cluster'],
+      ['specificNamespace', 'From specific namespace'],
+      ['specificPods', 'From specific pods'],
+    ],
+  },
+  egress: {
+    outside: [['anyEndpoint', 'To any endpoint'], ['cidr', 'To CIDR']],
+    sameNs: [['anyPod', 'To any pod'], ['specificPods', 'To specific pods']],
+    cluster: [
+      ['k8sDns', 'To Kubernetes DNS'],
+      ['everything', 'To everything in the cluster'],
+      ['specificNamespace', 'To specific namespace'],
+      ['specificPods', 'To specific pods'],
+    ],
+  },
+};
+
+const ANY_ENDPOINT_CIDR = '0.0.0.0/0';
+const K8S_DNS_NS = 'kube-system';
+const K8S_DNS_POD_LABEL = 'k8s-app';
+const K8S_DNS_POD = 'kube-dns';
+
+function templatesFor(dir, zone) {
+  const byDir = RULE_TEMPLATES[dir] || RULE_TEMPLATES.ingress;
+  return byDir[zone] || byDir.outside;
+}
+
+// пресет peer'а по шаблону
+function templatePeer(dir, zone, tpl) {
+  switch (tpl) {
+    case 'anyEndpoint': return { ipBlock: { cidr: ANY_ENDPOINT_CIDR } };
+    case 'cidr': return { ipBlock: { cidr: '' } };
+    case 'k8sDns': return {
+      namespaceSelector: { matchLabels: { [NS_NAME_LABEL]: K8S_DNS_NS } },
+      podSelector: { matchLabels: { [K8S_DNS_POD_LABEL]: K8S_DNS_POD } },
+    };
+    case 'everything': return { namespaceSelector: {}, podSelector: {} };
+    case 'specificNamespace': return { namespaceSelector: {} };
+    case 'specificPods': return zone === 'cluster' ? { namespaceSelector: {}, podSelector: {} } : { podSelector: {} };
+    case 'anyPod': return { podSelector: {} };
+    default: return {};
+  }
+}
+
+// порты по шаблону: Kubernetes DNS — 53 UDP/TCP; у остальных пусто
+function templatePorts(tpl) {
+  return tpl === 'k8sDns' ? [{ port: 53, protocol: 'UDP' }, { port: 53, protocol: 'TCP' }] : [];
+}
+
+// шаблоны без редакторов (фиксированный пресет, только note) и с редакторами
+const FIXED_TEMPLATES = ['anyEndpoint', 'everything', 'anyPod', 'any'];
+const EDITABLE_TPLS = ['cidr', 'specificPods', 'specificNamespace', 'k8sDns'];
+
+// формат текстового поля портов: «80/tcp, 443/tcp, 27015/udp, metrics»
+const PORTS_PLACEHOLDER = '80/tcp, 443/tcp, 27015/udp, metrics';
+
+// ports → текст поля: «53/udp, 53/tcp»; протокол без порта — «/udp»
+function portsToText(ports) {
+  if (!Array.isArray(ports)) return '';
+  return ports.map(p => {
+    const portPart = typeof p.port === 'number' ? String(p.port) : (typeof p.port === 'string' ? p.port : '');
+    const protoPart = typeof p.protocol === 'string' ? p.protocol.toLowerCase() : '';
+    if (!portPart && !protoPart) return '';
+    return protoPart ? `${portPart}/${protoPart}` : portPart;
+  }).filter(Boolean).join(', ');
+}
+
+// текст поля → ports. Токен: «port[/protocol]», port — число 1..65535 или имя;
+// протокол — TCP/UDP/SCTP без учёта регистра; пустой токен пропускается.
+// При ошибке возвращаем { error } с именем problematicного токена.
+function parsePortsText(text) {
+  const tokens = String(text || '').split(',').map(s => s.trim()).filter(Boolean);
+  const ports = [];
+  for (const tok of tokens) {
+    const parts = tok.split('/');
+    const bad = msg => ({ error: `Invalid ports entry: "${tok}"${msg ? ` — ${msg}` : ''} (use ${PORTS_PLACEHOLDER})` });
+    if (parts.length > 2) return bad('too many "/"');
+    const portPart = parts[0];
+    const hasProto = parts.length === 2;
+    const protoPart = hasProto ? parts[1] : '';
+    const p = {};
+    if (portPart) {
+      if (/^\d+$/.test(portPart)) {
+        const n = Number(portPart);
+        if (n < 1 || n > 65535) return bad('port must be 1..65535');
+        p.port = n;
+      } else if (/^[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?$/.test(portPart)) {
+        p.port = portPart;
+      } else return bad('expected a port number or name');
+    }
+    if (hasProto) {
+      const proto = protoPart.toUpperCase();
+      if (!PROTOCOLS.includes(proto)) return bad('protocol must be TCP, UDP or SCTP');
+      p.protocol = proto;
+    }
+    if (p.port === undefined && p.protocol === undefined) return bad('empty');
+    ports.push(p);
+  }
+  return { ports };
+}
+
+function selectorIsEmpty(sel) {
+  if (!isPlainObject(sel)) return true;
+  const hasLabels = isPlainObject(sel.matchLabels) && Object.keys(sel.matchLabels).length > 0;
+  const hasExprs = Array.isArray(sel.matchExpressions) && sel.matchExpressions.length > 0;
+  return !hasLabels && !hasExprs;
+}
+
+// шаблон по существующему peer'у (при редактировании); 'any' — легаси-peer {}
+function inferTemplate(dir, zone, peer) {
+  if (zone === 'any') return 'any';
+  const ids = templatesFor(dir, zone).map(([id]) => id);
+  let tpl;
+  if (zone === 'ipBlock') {
+    const ib = isPlainObject(peer.ipBlock) ? peer.ipBlock : {};
+    tpl = (ib.cidr === ANY_ENDPOINT_CIDR && !Array.isArray(ib.except)) ? 'anyEndpoint' : 'cidr';
+  } else if (zone === 'sameNs') {
+    tpl = selectorIsEmpty(peer.podSelector) ? 'anyPod' : 'specificPods';
+  } else {
+    // по наличию полей: без podSelector — specificNamespace; оба селектора пустые —
+    // everything; иначе specificPods (форму kube-dns распознаём отдельно)
+    const nsPresent = isPlainObject(peer.namespaceSelector);
+    const podPresent = isPlainObject(peer.podSelector);
+    const nsL = nsPresent && isPlainObject(peer.namespaceSelector.matchLabels) ? peer.namespaceSelector.matchLabels : {};
+    const podL = podPresent && isPlainObject(peer.podSelector.matchLabels) ? peer.podSelector.matchLabels : {};
+    if (nsL[NS_NAME_LABEL] === K8S_DNS_NS && podL[K8S_DNS_POD_LABEL] === K8S_DNS_POD) tpl = 'k8sDns';
+    else if (!podPresent) tpl = 'specificNamespace';
+    else if (nsPresent && selectorIsEmpty(peer.namespaceSelector) && selectorIsEmpty(peer.podSelector)) tpl = 'everything';
+    else tpl = 'specificPods';
+  }
+  // шаблон всегда из списка группы (в ingress нет k8sDns — форма kube-dns → specificPods)
+  return ids.includes(tpl) ? tpl : ids[ids.length - 1];
+}
+
+function cleanSelector(sel) {
+  if (!isPlainObject(sel)) return {};
+  const out = {};
+  if (isPlainObject(sel.matchLabels) && Object.keys(sel.matchLabels).length) out.matchLabels = { ...sel.matchLabels };
+  if (Array.isArray(sel.matchExpressions) && sel.matchExpressions.length) out.matchExpressions = deepCopy(sel.matchExpressions);
+  return out;
+}
+
+function ensureRuleModal() {
+  let m = document.getElementById('modal-rule');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'modal-rule';
+    m.className = 'modal-overlay';
+    m.addEventListener('click', e => { if (e.target === m) closeRuleModal(); });
+    document.body.appendChild(m);
+  }
+  return m;
+}
+
+function closeRuleModal() {
+  const m = document.getElementById('modal-rule');
+  if (m) m.classList.remove('open');
+}
+
+// меню шаблонов «+ Add rule»: закрытие всех открытые меню
+function closeTplMenus() {
+  for (const m of document.querySelectorAll('.rule-template-menu')) m.remove();
+}
+
+// клик вне меню и вне кнопки закрывает меню (capture — чтобы клик по самой
+// кнопке обрабатывался её own toggle-логикой)
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t && t.closest && (t.closest('.rule-template-menu') || t.closest('.add-rule-btn'))) return;
+  closeTplMenus();
+}, true);
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  closeTplMenus();
+  for (const m of document.querySelectorAll('.modal-overlay.open')) m.classList.remove('open');
+});
+
+function openRuleModal(dir, opts = {}) {
+  const { ruleIdx, itemIdx, zone: presetZone, template } = opts;
+  const peerKey = dir === 'ingress' ? 'from' : 'to';
+  const typeName = dir === 'ingress' ? 'Ingress' : 'Egress';
+  const peersTitle = dir === 'ingress' ? 'Sources' : 'Destinations';
+
+  let draft;
+  let newRuleTpl = null;
+  if (ruleIdx != null && Array.isArray(state.spec[dir]) && isPlainObject(state.spec[dir][ruleIdx])) {
+    draft = deepCopy(state.spec[dir][ruleIdx]) || {};
+    if (!Array.isArray(draft[peerKey])) draft[peerKey] = [];
+  } else {
+    const zone = presetZone || 'sameNs';
+    newRuleTpl = template || templatesFor(dir, zone)[0][0];
+    draft = { [peerKey]: [templatePeer(dir, zone, newRuleTpl)] };
+  }
+
+  // группа модалки: для новых peer'ов (кнопка Add source/destination) и для
+  // легаси-peer'ов {} без своей зоны; при редактировании — зона первого peer'а
+  let modalZone = presetZone;
+  if (!modalZone) {
+    const firstPeer = draft[peerKey][0];
+    const z0 = firstPeer !== undefined ? classifyPeer(firstPeer) : null;
+    modalZone = z0 && z0 !== 'any' ? z0 : 'sameNs';
+  }
+
+  // порты: одно текстовое поле; пустое = без ограничения (нет ключа ports).
+  // у существующего правила берём его порты; у шаблона Kubernetes DNS — 53 UDP/TCP
+  const initPortsText = portsToText(
+    Array.isArray(draft.ports) && draft.ports.length ? draft.ports : templatePorts(newRuleTpl));
+
+  // подсказка шаблона для каждого peer'а: новое правило — выбранный в меню шаблон,
+  // редактирование — выводим из peer. держим в синхроне с draft[peerKey]; нужна там,
+  // где peer сам по себе неоднозначен (пустой specificPods == everything)
+  const peerTpls = draft[peerKey].map((p, idx) =>
+    (idx === 0 && newRuleTpl) ? newRuleTpl : inferTemplate(dir, classifyPeer(p), p));
+
+  const overlay = ensureRuleModal();
+  overlay.innerHTML = '';
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+
+  const title = document.createElement('div');
+  title.className = 'modal-title';
+  title.textContent = `Rule: ${typeName}`;
+  panel.appendChild(title);
+
+  const errorsBox = document.createElement('div');
+  errorsBox.className = 'modal-errors';
+  panel.appendChild(errorsBox);
+
+  // --- секция peer'ов ---
+  const peersHead = document.createElement('h4');
+  peersHead.textContent = peersTitle;
+  panel.appendChild(peersHead);
+  const peersBox = document.createElement('div');
+  peersBox.className = 'peers-list';
+  panel.appendChild(peersBox);
+
+  let addPeerBtn = null;
+
+  function rebuildPeers() {
+    peersBox.innerHTML = '';
+    draft[peerKey].forEach((peer, i) => peersBox.appendChild(buildPeerItem(peer, i)));
+    if (addPeerBtn) updateAddPeerVis();
+  }
+
+  // Кнопка Add source/destination скрыта, если все peer'ы — фиксированные шаблоны
+  // (у фиксированного пресета нечего добавлять: второй такой peer бессмысленен)
+  function updateAddPeerVis() {
+    const editable = draft[peerKey].some((p, i) =>
+      EDITABLE_TPLS.includes(peerTpls[i] || inferTemplate(dir, classifyPeer(p), p)));
+    addPeerBtn.hidden = !editable;
+  }
+
+  function buildPeerItem(peer, i) {
+    const item = document.createElement('div');
+    item.className = 'peer-item';
+    const peerZone = classifyPeer(peer);
+    const group = peerZone === 'any' ? modalZone : peerZone;
+    const tpl = peerTpls[i] !== undefined ? peerTpls[i] : inferTemplate(dir, peerZone, peer);
+
+    // Смены варианта (dropdown шаблонов) больше нет: шаблон уже выбран меню
+    // «+ Add rule» или выводится из peer. ✕ остаётся только у много-peer
+    // правил (легаси/смешанные зоны) — способ убрать лишний peer.
+    if (draft[peerKey].length > 1) {
+      const head = document.createElement('div');
+      head.className = 'peer-head';
+      const delBtn = makeButton('peer-del', '✕', () => {
+        draft[peerKey].splice(i, 1);
+        peerTpls.splice(i, 1);
+        rebuildPeers();
+      });
+      delBtn.setAttribute('aria-label', 'Remove source/destination');
+      head.appendChild(delBtn);
+      item.appendChild(head);
+    }
+
+    const addNote = text => {
+      const n = document.createElement('div');
+      n.className = 'peer-tpl-note';
+      n.textContent = text;
+      item.appendChild(n);
+    };
+    const addSubhead = text => {
+      const s = document.createElement('div');
+      s.className = 'peer-subhead';
+      s.textContent = text;
+      item.appendChild(s);
+    };
+    const makeBox = cls => {
+      const b = document.createElement('div');
+      b.className = cls;
+      item.appendChild(b);
+      return b;
+    };
+    // редактор селектора: подзаголовок (опц.) + метки + выражения
+    const buildSelector = (selObj, subhead) => {
+      if (subhead) addSubhead(subhead);
+      const labelsBox = makeBox('peer-labels');
+      const exprsBox = makeBox('peer-exprs');
+      buildLabelsEditor(labelsBox, selObj.matchLabels, obj => { selObj.matchLabels = obj; });
+      buildExprsEditor(exprsBox, selObj.matchExpressions, arr => { selObj.matchExpressions = arr; });
+    };
+
+    if (tpl === 'anyEndpoint') {
+      addNote(`Any endpoint: ${ANY_ENDPOINT_CIDR}`);
+    } else if (tpl === 'everything') {
+      addNote('All pods in the cluster');
+    } else if (tpl === 'anyPod') {
+      addNote('Any pod in the namespace');
+    } else if (tpl === 'any') {
+      addNote('Any traffic'); // легаси-peer {} — без полей
+    } else if (tpl === 'cidr') {
+      if (!isPlainObject(peer.ipBlock)) peer.ipBlock = { cidr: '' };
+      const ib = document.createElement('div');
+      ib.className = 'peer-ipblock';
+      const cidr = document.createElement('input');
+      cidr.className = 'peer-ipblock-cidr';
+      cidr.type = 'text';
+      cidr.placeholder = 'CIDR, e.g. 192.0.2.0/24';
+      cidr.value = typeof peer.ipBlock.cidr === 'string' ? peer.ipBlock.cidr : '';
+      cidr.addEventListener('input', () => { peer.ipBlock.cidr = cidr.value.trim(); });
+      ib.appendChild(cidr);
+      const exceptList = document.createElement('div');
+      exceptList.className = 'peer-except-list';
+      function collectExcept() {
+        const arr = [];
+        for (const r of [...exceptList.querySelectorAll('.peer-except-row')]) {
+          const v = r.querySelector('input').value.trim();
+          if (v) arr.push(v);
+        }
+        if (arr.length) peer.ipBlock.except = arr;
+        else delete peer.ipBlock.except;
+      }
+      function makeExceptRow(v) {
+        const row = document.createElement('div');
+        row.className = 'peer-except-row';
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.placeholder = 'except CIDR';
+        inp.value = v || '';
+        inp.addEventListener('input', collectExcept);
+        const del = makeButton('except-del', '✕', () => { row.remove(); collectExcept(); });
+        del.setAttribute('aria-label', 'Remove exclusion');
+        row.appendChild(inp);
+        row.appendChild(del);
+        return row;
+      }
+      for (const c of Array.isArray(peer.ipBlock.except) ? peer.ipBlock.except : []) {
+        exceptList.appendChild(makeExceptRow(c));
+      }
+      ib.appendChild(exceptList);
+      ib.appendChild(makeButton('btn-add-except', 'Add exclusion', () => {
+        exceptList.appendChild(makeExceptRow(''));
+      }));
+      item.appendChild(ib);
+    } else if (tpl === 'specificPods') {
+      // в группе cluster: сначала namespaceSelector, затем podSelector
+      if (group === 'cluster') {
+        if (!isPlainObject(peer.namespaceSelector)) peer.namespaceSelector = {};
+        buildSelector(peer.namespaceSelector, 'Namespace');
+      }
+      if (!isPlainObject(peer.podSelector)) peer.podSelector = {};
+      buildSelector(peer.podSelector, 'Pods');
+    } else if (tpl === 'specificNamespace') {
+      if (!isPlainObject(peer.namespaceSelector)) peer.namespaceSelector = {};
+      // тайтл «Namespace» — как у specific pods/k8sDns: поясняет, что здесь
+      // пользователь выбирает неймспейс
+      buildSelector(peer.namespaceSelector, 'Namespace');
+    } else if (tpl === 'k8sDns') {
+      addNote(`Kubernetes DNS: ${K8S_DNS_NS}/${K8S_DNS_POD}, ports 53 (UDP/TCP)`);
+      if (!isPlainObject(peer.namespaceSelector)) peer.namespaceSelector = {};
+      buildSelector(peer.namespaceSelector, 'Namespace');
+      if (!isPlainObject(peer.podSelector)) peer.podSelector = {};
+      buildSelector(peer.podSelector, 'Pods');
+    }
+    return item;
+  }
+
+  rebuildPeers();
+  // Add source/destination: добавляет peer последнего редактируемого шаблона
+  // группы модалки (cidr/specificPods/specificNamespace/k8sDns)
+  addPeerBtn = makeButton('btn-add-peer', `Add ${dir === 'ingress' ? 'source' : 'destination'}`, () => {
+    const tpls = templatesFor(dir, modalZone);
+    const tpl = (tpls.slice().reverse().find(([id]) => EDITABLE_TPLS.includes(id)) || tpls[0])[0];
+    draft[peerKey].push(templatePeer(dir, modalZone, tpl));
+    peerTpls.push(tpl);
+    rebuildPeers();
+  });
+  panel.appendChild(addPeerBtn);
+  updateAddPeerVis();
+
+  // --- секция портов: одно текстовое поле (формат — в placeholder);
+  // пустое поле = без ограничения (нет ключа ports) ---
+  const portsSection = document.createElement('div');
+  portsSection.className = 'ports-section';
+  const portsInput = document.createElement('input');
+  portsInput.className = 'ports-text';
+  portsInput.type = 'text';
+  portsInput.placeholder = PORTS_PLACEHOLDER;
+  portsInput.value = initPortsText;
+  portsSection.appendChild(portsInput);
+  panel.appendChild(portsSection);
+
+  // --- футер ---
+  const footer = document.createElement('div');
+  footer.className = 'modal-footer';
+  if (ruleIdx != null) {
+    footer.appendChild(makeButton('btn-del-rule', 'Delete rule', () => {
+      state.spec[dir].splice(ruleIdx, 1);
+      setState(state);
+      closeRuleModal();
+    }));
+  }
+  footer.appendChild(makeButton('btn-cancel', 'Cancel', closeRuleModal));
+  footer.appendChild(makeButton('btn-apply', 'Apply', () => {
+    const rule = {};
+    const peers = draft[peerKey];
+    if (peers.length) {
+      rule[peerKey] = peers.map(peer => {
+        const zone = classifyPeer(peer);
+        if (zone === 'sameNs') return { podSelector: cleanSelector(peer.podSelector) };
+        if (zone === 'cluster') {
+          const out = { namespaceSelector: cleanSelector(peer.namespaceSelector) };
+          if (isPlainObject(peer.podSelector)) out.podSelector = cleanSelector(peer.podSelector);
+          return out;
+        }
+        if (zone === 'ipBlock') {
+          const ib = isPlainObject(peer.ipBlock) ? peer.ipBlock : {};
+          const out = { ipBlock: {} };
+          if (typeof ib.cidr === 'string' && ib.cidr.trim()) out.ipBlock.cidr = ib.cidr.trim();
+          if (Array.isArray(ib.except) && ib.except.length) out.ipBlock.except = [...ib.except];
+          return out;
+        }
+        return {};
+      });
+    }
+    // порты: парсим текстовое поле живьем; пустое = без ограничения (нет ports)
+    const pp = parsePortsText(portsInput.value);
+    if (pp.error) {
+      errorsBox.textContent = pp.error;
+      return;
+    }
+    if (pp.ports.length) rule.ports = pp.ports;
+
+    const probe = deepCopy(state);
+    if (!Array.isArray(probe.spec[dir])) probe.spec[dir] = [];
+    if (ruleIdx != null) probe.spec[dir][ruleIdx] = rule;
+    else probe.spec[dir].push(rule);
+    const errors = validatePolicy(probe);
+    if (errors.length) {
+      errorsBox.textContent = errors.join('; ');
+      return;
+    }
+    errorsBox.textContent = '';
+
+    if (ruleIdx != null) {
+      state.spec[dir][ruleIdx] = rule;
+    } else {
+      if (!Array.isArray(state.spec[dir])) state.spec[dir] = [];
+      state.spec[dir].push(rule);
+      const type = typeName;
+      const cur = Array.isArray(state.spec.policyTypes) ? state.spec.policyTypes : [];
+      if (!cur.includes(type)) state.spec.policyTypes = [...POLICY_TYPES.filter(t => cur.includes(t) || t === type)];
+    }
+    setState(state);
+    closeRuleModal();
+  }));
+  panel.appendChild(footer);
+
+  overlay.appendChild(panel);
+  overlay.classList.add('open');
+}
+
+// ===== шапка =====
+function buildHeader() {
+  const viz = document.getElementById('viz');
+  const app = document.getElementById('app');
+  const host = viz || app;
+  if (!host) return;
+  let header = document.getElementById('app-header');
+  if (!header) {
+    header = document.createElement('div');
+    header.id = 'app-header';
+    host.prepend(header);
+  }
+  if (header.querySelector('.app-title')) return; // уже построена
+
+  const title = document.createElement('h1');
+  title.className = 'app-title';
+  title.textContent = 'Open NetworkPolicy Editor';
+  header.appendChild(title);
+}
+
+// кнопки действий перенесены в секцию YAML; Example убрана по запросу пользователя
+function buildYamlActions() {
+  const host = document.getElementById('yaml-actions');
+  if (!host || host.children.length) return;
+  host.appendChild(makeButton('btn-reset', 'Reset', () => {
+    if (window.confirm('Reset the policy to the example?')) {
+      setState(createSamplePolicy());
+    }
+  }, 'btn-reset'));
+  host.appendChild(makeButton('btn-copy', 'Copy link', copyLink, 'btn-copy'));
+  host.appendChild(makeButton('btn-download', 'Download', downloadPolicy, 'btn-download'));
+}
+
+// ===== модалка Edit политики: имя, неймспейс, podSelector (лейблы + выражения) =====
+function ensureEditModal() {
+  let m = document.getElementById('modal-edit');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'modal-edit';
+    m.className = 'modal-overlay';
+    m.addEventListener('click', e => { if (e.target === m) closeEditModal(); });
+    document.body.appendChild(m);
+  }
+  return m;
+}
+
+function closeEditModal() {
+  const m = document.getElementById('modal-edit');
+  if (m) m.classList.remove('open');
+}
+
+// поле «подпись + input» для шапки модалки Edit
+function editMetaField(caption, id, value, onChange) {
+  const wrap = document.createElement('div');
+  wrap.className = 'edit-meta-field';
+  const cap = document.createElement('div');
+  cap.className = 'edit-meta-caption';
+  cap.textContent = caption;
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.id = id;
+  inp.className = 'edit-meta-input';
+  inp.value = value;
+  inp.addEventListener('input', () => onChange(inp.value));
+  wrap.appendChild(cap);
+  wrap.appendChild(inp);
+  return wrap;
+}
+
+function openEditModal() {
+  const meta = isPlainObject(state.metadata) ? state.metadata : {};
+  const draft = {
+    name: typeof meta.name === 'string' ? meta.name : '',
+    namespace: typeof meta.namespace === 'string' ? meta.namespace : '',
+    podSelector: deepCopy((isPlainObject(state.spec) && isPlainObject(state.spec.podSelector)) ? state.spec.podSelector : {}) || {},
+  };
+  const overlay = ensureEditModal();
+  overlay.innerHTML = '';
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+
+  const title = document.createElement('div');
+  title.className = 'modal-title';
+  title.textContent = 'Edit';
+  panel.appendChild(title);
+
+  const errorsBox = document.createElement('div');
+  errorsBox.className = 'modal-errors';
+  panel.appendChild(errorsBox);
+
+  panel.appendChild(editMetaField('Name', 'edit-name', draft.name, v => { draft.name = v; }));
+  panel.appendChild(editMetaField('Namespace', 'edit-namespace', draft.namespace, v => { draft.namespace = v; }));
+
+  const selTitle = document.createElement('div');
+  selTitle.className = 'modal-section-title';
+  selTitle.textContent = 'Pod selector';
+  panel.appendChild(selTitle);
+
+  const labelsBox = document.createElement('div');
+  labelsBox.className = 'peer-labels';
+  const exprsBox = document.createElement('div');
+  exprsBox.className = 'peer-exprs';
+  buildLabelsEditor(labelsBox, draft.podSelector.matchLabels, obj => { draft.podSelector.matchLabels = obj; });
+  buildExprsEditor(exprsBox, draft.podSelector.matchExpressions, arr => { draft.podSelector.matchExpressions = arr; });
+  panel.appendChild(labelsBox);
+  panel.appendChild(exprsBox);
+
+  const footer = document.createElement('div');
+  footer.className = 'modal-footer';
+  footer.appendChild(makeButton('btn-cancel', 'Cancel', closeEditModal));
+  footer.appendChild(makeButton('btn-apply', 'Apply', () => {
+    // пустое имя/неймспейс — поле убирается из metadata (как если бы его не было)
+    const sel = cleanSelector(draft.podSelector);
+    const probe = deepCopy(state);
+    if (!isPlainObject(probe.metadata)) probe.metadata = {};
+    if (draft.name) probe.metadata.name = draft.name; else delete probe.metadata.name;
+    if (draft.namespace) probe.metadata.namespace = draft.namespace; else delete probe.metadata.namespace;
+    if (!isPlainObject(probe.spec)) probe.spec = {};
+    probe.spec.podSelector = sel;
+    const errors = validatePolicy(probe);
+    if (errors.length) {
+      errorsBox.textContent = errors.join('; ');
+      return;
+    }
+    errorsBox.textContent = '';
+    if (!isPlainObject(state.metadata)) state.metadata = {};
+    if (draft.name) state.metadata.name = draft.name; else delete state.metadata.name;
+    if (draft.namespace) state.metadata.namespace = draft.namespace; else delete state.metadata.namespace;
+    if (!isPlainObject(state.spec)) state.spec = {};
+    state.spec.podSelector = sel;
+    setState(state);
+    closeEditModal();
+  }));
+  panel.appendChild(footer);
+
+  overlay.appendChild(panel);
+  overlay.classList.add('open');
+}
+
+// ===== YAML-модалка, копирование ссылки, тост =====
+let toastTimer = null;
+
+function showToast(text) {
+  let toast = document.getElementById('toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'toast';
+    document.body.appendChild(toast);
+  }
+  toast.textContent = text;
+  toast.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 2500);
+}
+
+function copyLink() {
+  const url = buildShareUrl(location.href, getState());
+  if (navigator.clipboard?.writeText) {
+    Promise.resolve(navigator.clipboard.writeText(url)).catch(() => {});
+  } else if (typeof window.prompt === 'function') {
+    window.prompt('Copy the link:', url);
+  }
+  showToast('Link copied');
+}
+
+// Download: выгрузка текущей политики (YAML из панели) файлом
+function downloadPolicy() {
+  const ta = document.getElementById('yaml-text');
+  const yaml = (ta && ta.value) ? ta.value : policyToYaml(state);
+  const raw = (state && state.metadata && typeof state.metadata.name === 'string') ? state.metadata.name.trim() : '';
+  const safe = raw.replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '');
+  const filename = `${safe || 'network-policy'}.yaml`;
+  const blob = new Blob([yaml], { type: 'text/yaml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ===== bootstrap =====
+(function bootstrap() {
+  const r = readPolicyFromSearch(location.search);
+  if (r.ok) {
+    state = r.policy;
+  } else if (r.absent) {
+    state = createSamplePolicy();
+  } else {
+    showBanner(`Failed to load the policy from the link: ${r.error}`);
+    state = createSamplePolicy();
+  }
+  buildHeader();
+  buildYamlActions();
+  render();
+  bindYamlPanel();
+  bindResizer();
+  restoreYamlPanelSize();
+  // браузер может восстановить значение textarea уже после нашего bootstrap
+  // (восстановление состояния формы при обновлении страницы) — пересинхронизируемся;
+  // повторный проход через 300мс покрывает восстановление позже события load
+  window.addEventListener('load', () => {
+    syncYamlPanel();
+    setTimeout(syncYamlPanel, 300);
+  });
+  window.addEventListener('resize', () => drawArrows());
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => drawArrows());
+    const diagram = document.getElementById('diagram');
+    if (diagram) ro.observe(diagram);
+  }
+})();
+</script>
+</body>
+</html>
