@@ -34,31 +34,66 @@ test('в шапке только заголовок; кнопки действи
   dom.window.close();
 });
 
-test('модалка podSelector: правка меток', () => {
+test('модалка Edit: открывается карандашом — имя, неймспейс, лейблы, выражения', () => {
   const { dom, d, NPE } = setup();
-  NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { podSelector: { matchLabels: { app: 'web' } } } }).policy);
-  click(dom, d.querySelector('#pod-selector-summary'));
-  assert.ok(d.querySelector('#modal-selector').classList.contains('open'));
-  assert.equal(d.querySelector('#modal-selector .modal-title').textContent, 'Pod selector (podSelector)');
-  const val = d.querySelector('#modal-selector .label-row .label-val');
-  setVal(dom, val, 'api');
-  click(dom, d.querySelector('#modal-selector .btn-apply'));
-  assert.equal(NPE.getState().spec.podSelector.matchLabels.app, 'api');
-  assert.match(d.querySelector('#pod-selector-summary').textContent, /app=api/);
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 't', namespace: 'ns1' }, spec: { podSelector: { matchLabels: { app: 'web' } } } }).policy);
+  click(dom, d.querySelector('#pod-edit'));
+  const m = d.querySelector('#modal-edit');
+  assert.ok(m, 'модалка Edit существует');
+  assert.ok(m.classList.contains('open'), 'модалка открыта');
+  assert.equal(m.querySelector('.modal-title').textContent, 'Edit');
+  assert.equal(m.querySelector('#edit-name').value, 't', 'имя предзаполнено');
+  assert.equal(m.querySelector('#edit-namespace').value, 'ns1', 'неймспейс предзаполнен');
+  assert.equal(m.querySelector('.label-row .label-val').value, 'web', 'лейблы предзаполнены');
+  assert.ok(m.querySelector('.btn-add-expr'), 'редактор выражений на месте');
   dom.window.close();
 });
 
-test('модалка podSelector: битое выражение блокирует apply', () => {
-  const { dom, d } = setup();
-  click(dom, d.querySelector('#pod-selector-summary'));
-  click(dom, d.querySelector('#modal-selector .btn-add-expr'));
-  setVal(dom, d.querySelector('#modal-selector .expr-row .expr-key'), 'tier');
-  setVal(dom, d.querySelector('#modal-selector .expr-row .expr-op'), 'In');
-  click(dom, d.querySelector('#modal-selector .btn-apply'));
-  assert.ok(d.querySelector('#modal-selector').classList.contains('open'));
-  assert.ok(d.querySelector('#modal-selector .modal-errors').textContent.length > 0);
+test('модалка Edit: Apply меняет имя, неймспейс и лейблы', () => {
+  const { dom, d, NPE } = setup();
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 't', namespace: 'ns1' }, spec: { podSelector: { matchLabels: { app: 'web' } } } }).policy);
+  click(dom, d.querySelector('#pod-edit'));
+  setVal(dom, d.querySelector('#edit-name'), 'new-name');
+  setVal(dom, d.querySelector('#edit-namespace'), 'new-ns');
+  setVal(dom, d.querySelector('#modal-edit .label-row .label-val'), 'api');
+  click(dom, d.querySelector('#modal-edit .btn-apply'));
+  const st = NPE.getState();
+  assert.equal(st.metadata.name, 'new-name');
+  assert.equal(st.metadata.namespace, 'new-ns');
+  assert.equal(st.spec.podSelector.matchLabels.app, 'api');
+  assert.ok(!d.querySelector('#modal-edit').classList.contains('open'), 'модалка закрыта');
+  assert.equal(d.querySelector('#pod-name').textContent, 'new-name', 'карточка обновлена');
+  assert.deepEqual([...d.querySelectorAll('#pod-labels .pod-label')].map(e => e.textContent), ['app=api']);
+  dom.window.close();
+});
+
+test('модалка Edit: Cancel и Escape закрывают без изменений', () => {
+  const { dom, d, NPE } = setup();
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' } }).policy);
+  click(dom, d.querySelector('#pod-edit'));
+  setVal(dom, d.querySelector('#edit-name'), 'zzz');
+  click(dom, d.querySelector('#modal-edit .btn-cancel'));
+  assert.ok(!d.querySelector('#modal-edit').classList.contains('open'), 'Cancel закрыл');
+  assert.equal(NPE.getState().metadata.name, 't', 'Cancel не сохранил');
+  click(dom, d.querySelector('#pod-edit'));
+  setVal(dom, d.querySelector('#edit-name'), 'zzz');
   d.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.ok(!d.querySelector('#modal-selector').classList.contains('open'));
+  assert.ok(!d.querySelector('#modal-edit').classList.contains('open'), 'Escape закрыл');
+  assert.equal(NPE.getState().metadata.name, 't', 'Escape не сохранил');
+  dom.window.close();
+});
+
+test('модалка Edit: битое выражение блокирует Apply', () => {
+  const { dom, d } = setup();
+  click(dom, d.querySelector('#pod-edit'));
+  click(dom, d.querySelector('#modal-edit .btn-add-expr'));
+  setVal(dom, d.querySelector('#modal-edit .expr-row .expr-key'), 'tier');
+  setVal(dom, d.querySelector('#modal-edit .expr-row .expr-op'), 'In');
+  click(dom, d.querySelector('#modal-edit .btn-apply'));
+  assert.ok(d.querySelector('#modal-edit').classList.contains('open'), 'модалка осталась открыта');
+  assert.ok(d.querySelector('#modal-edit .modal-errors').textContent.length > 0, 'ошибка показана');
+  d.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.ok(!d.querySelector('#modal-edit').classList.contains('open'));
   dom.window.close();
 });
 

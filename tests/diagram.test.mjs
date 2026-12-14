@@ -249,3 +249,53 @@ test('замок: центр на границе pod, обводки нет, ц�
   assert.match(css, /\.lock-btn\.lock-closed\s*\{[^}]*color:\s*#fff/, 'значок закрытого замка белый');
   dom.window.close();
 });
+// ===== целевой блок: формат «ключ: значение» + блоки-лейблы podSelector =====
+
+test('целевой блок: строки name/namespace/apiVersion и карандаш Edit', () => {
+  const { dom, d } = setup();
+  // строка name: ключ + значение + карандаш Edit
+  const nameRow = d.querySelector('#pod-name').closest('.pod-meta-row');
+  assert.ok(nameRow, 'значение name внутри .pod-meta-row');
+  assert.match(nameRow.textContent, /name:/, 'ключ «name:»');
+  assert.equal(d.querySelector('#pod-name').textContent, 'untitled-policy');
+  const edit = d.querySelector('#pod-edit');
+  assert.ok(edit, 'карандаш Edit существует');
+  assert.equal(edit.getAttribute('aria-label'), 'Edit');
+  assert.ok(nameRow.contains(edit), 'карандаш — на строке name');
+  // строка namespace
+  const nsRow = d.querySelector('#pod-ns').closest('.pod-meta-row');
+  assert.match(nsRow.textContent, /namespace:/, 'ключ «namespace:»');
+  assert.equal(d.querySelector('#pod-ns').textContent, 'your-namespace');
+  // apiVersion — серым, только отображение
+  const apiVal = d.querySelector('#pod-apiversion');
+  assert.ok(apiVal, 'значение apiVersion существует');
+  assert.equal(apiVal.textContent, 'networking.k8s.io/v1');
+  const apiRow = apiVal.closest('.pod-meta-row');
+  assert.match(apiRow.textContent, /apiVersion:/, 'ключ «apiVersion:»');
+  assert.ok(apiRow.classList.contains('pod-apirow'), 'класс серой строки pod-apirow');
+  const css = d.querySelector('style').textContent;
+  assert.match(css, /\.pod-apirow\s*\{[^}]*color:\s*#8d8d8d/, 'строка apiVersion серая #8d8d8d');
+  // старой кнопки-саммари больше нет
+  assert.equal(d.querySelector('#pod-selector-summary'), null, 'старая кнопка-саммари убрана');
+  dom.window.close();
+});
+
+test('pod selector: разделитель «Pod selector» и блоки-лейблы', () => {
+  const { dom, d, NPE } = setup();
+  const div = d.querySelector('#pod-selector-divider');
+  assert.ok(div, 'разделитель существует');
+  assert.equal(div.textContent, 'Pod selector');
+  // дефолт: podSelector {} → один блок «any pod»
+  assert.deepEqual([...d.querySelectorAll('#pod-labels .pod-label')].map(e => e.textContent), ['any pod']);
+  // богатая политика: app=web
+  seedRich({ d, NPE });
+  assert.deepEqual([...d.querySelectorAll('#pod-labels .pod-label')].map(e => e.textContent), ['app=web']);
+  // matchExpressions → блок на каждое выражение
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { podSelector: { matchExpressions: [
+    { key: 'tier', operator: 'In', values: ['web', 'api'] },
+    { key: 'debug', operator: 'Exists' },
+  ] } } }).policy);
+  assert.deepEqual([...d.querySelectorAll('#pod-labels .pod-label')].map(e => e.textContent),
+    ['tier In web,api', 'debug Exists']);
+  dom.window.close();
+});

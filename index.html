@@ -32,9 +32,20 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .slice-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .slice-card-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
 #pod-card { background: #fff; border: 2px solid #0f62fe; border-radius: 8px; padding: 16px; min-width: 220px; align-self: center; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.12); position: relative; }
+/* целевой блок: строки «ключ: значение» + блоки-лейблы podSelector */
 #pod-name { font-weight: 700; }
-#pod-ns { color: #525252; font-size: 13px; margin-bottom: 8px; }
-#pod-selector-summary { border: 1px dashed #0f62fe; background: #edf5ff; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-family: inherit; }
+.pod-meta { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; text-align: left; }
+.pod-meta-row { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
+.pod-key { color: #525252; flex: 0 0 auto; }
+.pod-value { color: #161616; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-apirow { color: #8d8d8d; }
+.pod-apirow .pod-key, .pod-apirow .pod-value { color: inherit; }
+.pod-edit-btn { margin-left: auto; flex: 0 0 auto; border: none; background: transparent; cursor: pointer; color: #525252; padding: 2px 4px; border-radius: 4px; display: flex; align-items: center; }
+.pod-edit-btn:hover { color: #0f62fe; background: #edf5ff; }
+.pod-selector-divider { display: flex; align-items: center; gap: 8px; color: #8d8d8d; font-size: 11px; letter-spacing: .04em; margin: 4px 0 8px; white-space: nowrap; }
+.pod-selector-divider::before, .pod-selector-divider::after { content: ''; flex: 1; height: 1px; background: #e0e0e0; }
+.pod-labels { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.pod-label { background: #edf5ff; border: 1px solid #d0e2ff; color: #0f62fe; border-radius: 4px; padding: 3px 8px; font-size: 12px; }
 .chip-list { display: flex; flex-direction: column; gap: 4px; }
 .chip { display: flex; align-items: center; gap: 6px; background: #defbe6; border: 1px solid #a7f0ba; color: #0e6027; border-radius: 4px; padding: 4px 8px; }
 .chip-label { flex: 1; }
@@ -75,6 +86,11 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .label-row, .expr-row, .peer-except-row { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
 .label-row input, .expr-row input, .peer-except-row input { flex: 1; min-width: 0; }
 .peer-labels, .peer-exprs { margin: 6px 0; }
+/* модалка Edit политики: поля имени/неймспейса и заголовок секции селектора */
+.edit-meta-field { margin-bottom: 10px; }
+.edit-meta-caption { font-size: 12px; color: #525252; margin-bottom: 4px; }
+.edit-meta-input { width: 100%; box-sizing: border-box; border: 1px solid #8d8d8d; border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 13px; }
+.modal-section-title { font-size: 13px; font-weight: 700; margin: 12px 0 4px; }
 .ports-section { margin-top: 16px; }
 .ports-rows { margin-top: 8px; }
 .port-row { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
@@ -547,12 +563,18 @@ function renderLabels(labels) {
   return Object.entries(labels || {}).map(([k, v]) => `${k}=${v}`).join(', ');
 }
 
-function renderExprs(exprs) {
+// каждое выражение — отдельной строкой «key Operator values» (для блоков-лейблов
+// целевого блока); renderExprs склеивает их для текстовых саммари
+function exprStrings(exprs) {
   return (exprs || []).map(e => {
     if (!isPlainObject(e)) return '';
     if (e.operator === 'Exists' || e.operator === 'DoesNotExist') return `${e.key} ${e.operator}`;
     return `${e.key} ${e.operator} ${(e.values || []).join(',')}`;
-  }).filter(Boolean).join('; ');
+  }).filter(Boolean);
+}
+
+function renderExprs(exprs) {
+  return exprStrings(exprs).join('; ');
 }
 
 function renderSelector(sel) {
@@ -655,9 +677,16 @@ const DEFAULT_TARGETS = {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-function podSelectorSummary() {
-  const r = renderSelector(state.spec.podSelector);
-  return r || 'all pods';
+// блоки-лейблы podSelector для целевого блока: каждая метка matchLabels как «k=v»,
+// каждое выражение matchExpressions отдельным блоком; пустой селектор → «any pod»
+function podLabelBlocks() {
+  const sel = state.spec.podSelector;
+  const blocks = [];
+  if (isPlainObject(sel) && isPlainObject(sel.matchLabels)) {
+    for (const [k, v] of Object.entries(sel.matchLabels)) blocks.push(`${k}=${v}`);
+  }
+  blocks.push(...exprStrings(isPlainObject(sel) && Array.isArray(sel.matchExpressions) ? sel.matchExpressions : []));
+  return blocks.length ? blocks : ['any pod'];
 }
 
 function togglePolicyType(type, on) {
@@ -818,6 +847,30 @@ function buildLockButton(dir) {
   return btn;
 }
 
+// карандаш «Edit» на строке name: открывает модалку правки политики
+function buildEditButton() {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'pod-edit';
+  btn.className = 'pod-edit-btn';
+  btn.title = 'Edit';
+  btn.setAttribute('aria-label', 'Edit');
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(SVG_NS, 'path');
+  p.setAttribute('d', 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z');
+  p.setAttribute('fill', 'currentColor');
+  svg.appendChild(p);
+  btn.appendChild(svg);
+  btn.addEventListener('click', () => openEditModal());
+  return btn;
+}
+
+// целевой блок: строки «name: …» (с карандашом Edit), «namespace: …»,
+// серая «apiVersion: …», разделитель «Pod selector» и блоки-лейблы селектора
 function buildPodCard() {
   const card = document.createElement('div');
   card.id = 'pod-card';
@@ -825,22 +878,68 @@ function buildPodCard() {
   card.appendChild(buildLockButton('ingress'));
   card.appendChild(buildLockButton('egress'));
 
-  const name = document.createElement('div');
+  const meta = isPlainObject(state.metadata) ? state.metadata : {};
+  const podMeta = document.createElement('div');
+  podMeta.className = 'pod-meta';
+
+  const nameRow = document.createElement('div');
+  nameRow.className = 'pod-meta-row';
+  const nameKey = document.createElement('span');
+  nameKey.className = 'pod-key';
+  nameKey.textContent = 'name:';
+  nameRow.appendChild(nameKey);
+  const name = document.createElement('span');
+  name.className = 'pod-value';
   name.id = 'pod-name';
-  name.textContent = state.metadata.name || '(no name)';
-  card.appendChild(name);
+  name.textContent = typeof meta.name === 'string' && meta.name ? meta.name : '(no name)';
+  nameRow.appendChild(name);
+  nameRow.appendChild(buildEditButton());
+  podMeta.appendChild(nameRow);
 
-  const ns = document.createElement('div');
+  const nsRow = document.createElement('div');
+  nsRow.className = 'pod-meta-row';
+  const nsKey = document.createElement('span');
+  nsKey.className = 'pod-key';
+  nsKey.textContent = 'namespace:';
+  nsRow.appendChild(nsKey);
+  const ns = document.createElement('span');
+  ns.className = 'pod-value';
   ns.id = 'pod-ns';
-  ns.textContent = state.metadata.namespace || '(no namespace)';
-  card.appendChild(ns);
+  ns.textContent = typeof meta.namespace === 'string' && meta.namespace ? meta.namespace : '(no namespace)';
+  nsRow.appendChild(ns);
+  podMeta.appendChild(nsRow);
 
-  const selBtn = document.createElement('button');
-  selBtn.id = 'pod-selector-summary';
-  selBtn.type = 'button';
-  selBtn.textContent = podSelectorSummary();
-  selBtn.addEventListener('click', () => openSelectorModal());
-  card.appendChild(selBtn);
+  const apiRow = document.createElement('div');
+  apiRow.className = 'pod-meta-row pod-apirow';
+  const apiKey = document.createElement('span');
+  apiKey.className = 'pod-key';
+  apiKey.textContent = 'apiVersion:';
+  apiRow.appendChild(apiKey);
+  const api = document.createElement('span');
+  api.className = 'pod-value';
+  api.id = 'pod-apiversion';
+  api.textContent = state.apiVersion || API_VERSION;
+  apiRow.appendChild(api);
+  podMeta.appendChild(apiRow);
+
+  card.appendChild(podMeta);
+
+  const divider = document.createElement('div');
+  divider.className = 'pod-selector-divider';
+  divider.id = 'pod-selector-divider';
+  divider.textContent = 'Pod selector';
+  card.appendChild(divider);
+
+  const labels = document.createElement('div');
+  labels.className = 'pod-labels';
+  labels.id = 'pod-labels';
+  for (const text of podLabelBlocks()) {
+    const b = document.createElement('span');
+    b.className = 'pod-label';
+    b.textContent = text;
+    labels.appendChild(b);
+  }
+  card.appendChild(labels);
 
   return card;
 }
@@ -1836,55 +1935,90 @@ function buildYamlActions() {
   host.appendChild(makeButton('btn-download', 'Download', downloadPolicy, 'btn-download'));
 }
 
-// ===== модалка podSelector =====
-function ensureSelectorModal() {
-  let m = document.getElementById('modal-selector');
+// ===== модалка Edit политики: имя, неймспейс, podSelector (лейблы + выражения) =====
+function ensureEditModal() {
+  let m = document.getElementById('modal-edit');
   if (!m) {
     m = document.createElement('div');
-    m.id = 'modal-selector';
+    m.id = 'modal-edit';
     m.className = 'modal-overlay';
-    m.addEventListener('click', e => { if (e.target === m) closeSelectorModal(); });
+    m.addEventListener('click', e => { if (e.target === m) closeEditModal(); });
     document.body.appendChild(m);
   }
   return m;
 }
 
-function closeSelectorModal() {
-  const m = document.getElementById('modal-selector');
+function closeEditModal() {
+  const m = document.getElementById('modal-edit');
   if (m) m.classList.remove('open');
 }
 
-function openSelectorModal() {
-  const draft = deepCopy((isPlainObject(state.spec) && isPlainObject(state.spec.podSelector)) ? state.spec.podSelector : {}) || {};
-  const overlay = ensureSelectorModal();
+// поле «подпись + input» для шапки модалки Edit
+function editMetaField(caption, id, value, onChange) {
+  const wrap = document.createElement('div');
+  wrap.className = 'edit-meta-field';
+  const cap = document.createElement('div');
+  cap.className = 'edit-meta-caption';
+  cap.textContent = caption;
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.id = id;
+  inp.className = 'edit-meta-input';
+  inp.value = value;
+  inp.addEventListener('input', () => onChange(inp.value));
+  wrap.appendChild(cap);
+  wrap.appendChild(inp);
+  return wrap;
+}
+
+function openEditModal() {
+  const meta = isPlainObject(state.metadata) ? state.metadata : {};
+  const draft = {
+    name: typeof meta.name === 'string' ? meta.name : '',
+    namespace: typeof meta.namespace === 'string' ? meta.namespace : '',
+    podSelector: deepCopy((isPlainObject(state.spec) && isPlainObject(state.spec.podSelector)) ? state.spec.podSelector : {}) || {},
+  };
+  const overlay = ensureEditModal();
   overlay.innerHTML = '';
   const panel = document.createElement('div');
   panel.className = 'panel';
 
   const title = document.createElement('div');
   title.className = 'modal-title';
-  title.textContent = 'Pod selector (podSelector)';
+  title.textContent = 'Edit';
   panel.appendChild(title);
 
   const errorsBox = document.createElement('div');
   errorsBox.className = 'modal-errors';
   panel.appendChild(errorsBox);
 
+  panel.appendChild(editMetaField('Name', 'edit-name', draft.name, v => { draft.name = v; }));
+  panel.appendChild(editMetaField('Namespace', 'edit-namespace', draft.namespace, v => { draft.namespace = v; }));
+
+  const selTitle = document.createElement('div');
+  selTitle.className = 'modal-section-title';
+  selTitle.textContent = 'Pod selector';
+  panel.appendChild(selTitle);
+
   const labelsBox = document.createElement('div');
   labelsBox.className = 'peer-labels';
   const exprsBox = document.createElement('div');
   exprsBox.className = 'peer-exprs';
-  buildLabelsEditor(labelsBox, draft.matchLabels, obj => { draft.matchLabels = obj; });
-  buildExprsEditor(exprsBox, draft.matchExpressions, arr => { draft.matchExpressions = arr; });
+  buildLabelsEditor(labelsBox, draft.podSelector.matchLabels, obj => { draft.podSelector.matchLabels = obj; });
+  buildExprsEditor(exprsBox, draft.podSelector.matchExpressions, arr => { draft.podSelector.matchExpressions = arr; });
   panel.appendChild(labelsBox);
   panel.appendChild(exprsBox);
 
   const footer = document.createElement('div');
   footer.className = 'modal-footer';
-  footer.appendChild(makeButton('btn-cancel', 'Cancel', closeSelectorModal));
+  footer.appendChild(makeButton('btn-cancel', 'Cancel', closeEditModal));
   footer.appendChild(makeButton('btn-apply', 'Apply', () => {
-    const sel = cleanSelector(draft);
+    // пустое имя/неймспейс — поле убирается из metadata (как если бы его не было)
+    const sel = cleanSelector(draft.podSelector);
     const probe = deepCopy(state);
+    if (!isPlainObject(probe.metadata)) probe.metadata = {};
+    if (draft.name) probe.metadata.name = draft.name; else delete probe.metadata.name;
+    if (draft.namespace) probe.metadata.namespace = draft.namespace; else delete probe.metadata.namespace;
     if (!isPlainObject(probe.spec)) probe.spec = {};
     probe.spec.podSelector = sel;
     const errors = validatePolicy(probe);
@@ -1893,10 +2027,13 @@ function openSelectorModal() {
       return;
     }
     errorsBox.textContent = '';
+    if (!isPlainObject(state.metadata)) state.metadata = {};
+    if (draft.name) state.metadata.name = draft.name; else delete state.metadata.name;
+    if (draft.namespace) state.metadata.namespace = draft.namespace; else delete state.metadata.namespace;
     if (!isPlainObject(state.spec)) state.spec = {};
     state.spec.podSelector = sel;
     setState(state);
-    closeSelectorModal();
+    closeEditModal();
   }));
   panel.appendChild(footer);
 
