@@ -514,11 +514,11 @@ test('неполное покрытие не скрывает цель: друг
 
 // ===== ширина схемы и обрезка длинных пиллов =====
 
-test('#diagram: max-width 1200px и центрирование (на широких мониторах блоки не разъезжаются)', () => {
+test('#diagram: max-width 1400px и центрирование (на широких мониторах блоки не разъезжаются)', () => {
   const { dom, d } = setup();
   const css = d.querySelector('style').textContent;
   const diag = css.match(/#diagram\s*\{[^}]*\}/)[0];
-  assert.match(diag, /max-width:\s*1200px/, 'ограничение ширины схемы');
+  assert.match(diag, /max-width:\s*1400px/, 'ограничение ширины схемы');
   assert.match(diag, /margin-left:\s*auto/, 'центрирование по горизонтали');
   assert.match(diag, /margin-right:\s*auto/, 'центрирование по горизонтали');
   dom.window.close();

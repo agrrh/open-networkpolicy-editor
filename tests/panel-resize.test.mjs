@@ -51,3 +51,18 @@ test('mousemove без mousedown игнорируется', () => {
   assert.equal(panel.style.flex, '');
   dom.window.close();
 });
+
+test('содержимое yaml-panel ограничено шириной схемы (1400px), панель — на 100%', () => {
+  const { dom, d } = setup();
+  const css = d.querySelector('style').textContent;
+  // сама панель не ограничена по ширине (занимает 100%)
+  const panelRule = css.match(/#yaml-panel\s*\{[^}]*\}/)[0];
+  assert.ok(!/max-width/.test(panelRule), 'у #yaml-panel нет ограничения ширины');
+  // всё содержимое панели ограничено шириной схемы и центрируется
+  const childRule = css.match(/#yaml-panel\s*>\s*\*\s*\{[^}]*\}/);
+  assert.ok(childRule, 'есть правило для детей #yaml-panel');
+  assert.match(childRule[0], /max-width:\s*1400px/, 'дети ограничены 1400px');
+  assert.match(childRule[0], /margin-left:\s*auto/, 'центрирование');
+  assert.match(childRule[0], /margin-right:\s*auto/, 'центрирование');
+  dom.window.close();
+});

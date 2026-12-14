@@ -14,12 +14,15 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 #panel-resizer::after { content: ''; position: absolute; left: 50%; top: 50%; width: 32px; height: 2px; margin: -1px 0 0 -16px; background: #8a8a8a; }
 #panel-resizer:hover::after, #panel-resizer.active::after { background: #fff; }
 #yaml-panel { flex: 0 0 40%; min-height: 0; display: flex; flex-direction: column; background: #fff; border-top: 1px solid #e0e0e0; padding: 8px 16px 12px; box-sizing: border-box; }
+/* всё содержимое панели ограничено шириной схемы (1400px) и центрируется;
+   сама панель занимает 100% ширины */
+#yaml-panel > * { width: 100%; max-width: 1400px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
 .yaml-panel-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
 .yaml-panel-title { font-size: 12px; font-weight: 700; color: #525252; text-transform: uppercase; letter-spacing: .04em; }
 .yaml-panel-actions { display: flex; gap: 8px; margin-left: auto; }
 .yaml-panel-actions button { border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-family: inherit; font-size: 13px; }
 .yaml-panel-actions .btn-copy { background: #0f62fe; color: #fff; }
-#diagram { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 48px; min-width: 1100px; max-width: 1200px; margin-left: auto; margin-right: auto; width: 100%; flex: 1 0 auto; padding: 0 32px; box-sizing: border-box; }
+#diagram { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 48px; min-width: 1100px; max-width: 1400px; margin-left: auto; margin-right: auto; width: 100%; flex: 1 0 auto; padding: 0 32px; box-sizing: border-box; }
 #arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .col { display: flex; flex-direction: column; }
 /* содержимое боковых колонок притянуто к внешнему краю — у стрелок больше пространства */
