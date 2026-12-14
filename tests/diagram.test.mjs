@@ -470,12 +470,22 @@ test('аналогично для иных групп: anyPod, everything, k8sDn
   assert.equal(hasTarget('egress', 'cluster', 'Kubernetes DNS'), false);
   assert.equal(hasTarget('egress', 'cluster', 'Rest of the traffic'), false);
   assert.equal(arrows('egress', 'cluster'), 0);
-  // k8sDns С портами (дефолтный шаблон 53 udp+tcp) не скрывает цель
+  // k8sDns с DNS-портами шаблона (53 udp+tcp) скрывает «Kubernetes DNS» — цель
+  // узкая и покрывается именно этим правилом; широкая «Rest of the traffic» остаётся
   seedSpec({ NPE }, { policyTypes: ['Egress'], egress: [
     { to: [dnsPeer], ports: [{ port: 53, protocol: 'UDP' }, { port: 53, protocol: 'TCP' }] },
   ] });
-  assert.equal(hasTarget('egress', 'cluster', 'Kubernetes DNS'), true, 'k8sDns с портами — цель остаётся');
-  assert.equal(arrows('egress', 'cluster'), 2);
+  assert.equal(hasTarget('egress', 'cluster', 'Kubernetes DNS'), false, 'k8sDns с DNS-портами скрывает цель');
+  assert.equal(hasTarget('egress', 'cluster', 'Rest of the traffic'), true, 'широкая цель не покрыта');
+  assert.equal(arrows('egress', 'cluster'), 1, 'стрелка скрыта только у DNS-цели');
+  // форма kube-dns без портов — тоже скрывает (нет портов = покрываются все)
+  seedSpec({ NPE }, { policyTypes: ['Egress'], egress: [{ to: [dnsPeer] }] });
+  assert.equal(hasTarget('egress', 'cluster', 'Kubernetes DNS'), false, 'k8sDns без портов — цель скрыта');
+  // частичное покрытие DNS (только udp) — цель остаётся: tcp-DNS по-прежнему запрещён
+  seedSpec({ NPE }, { policyTypes: ['Egress'], egress: [
+    { to: [dnsPeer], ports: [{ port: 53, protocol: 'UDP' }] },
+  ] });
+  assert.equal(hasTarget('egress', 'cluster', 'Kubernetes DNS'), true, '53/udp без tcp — цель остаётся');
   // egress Outside / In Namespace
   seedSpec({ NPE }, { policyTypes: ['Egress'], egress: [
     { to: [{ ipBlock: { cidr: '0.0.0.0/0' } }] },
@@ -499,5 +509,42 @@ test('неполное покрытие не скрывает цель: друг
   ] });
   assert.equal(hasTarget('ingress', 'outside', 'Any endpoint'), true, 'другой CIDR — цель остаётся');
   assert.equal(hasTarget('ingress', 'cluster', 'Everything in the cluster'), true, 'specificNamespace — цель остаётся');
+  dom.window.close();
+});
+
+// ===== ширина схемы и обрезка длинных пиллов =====
+
+test('#diagram: max-width 1200px и центрирование (на широких мониторах блоки не разъезжаются)', () => {
+  const { dom, d } = setup();
+  const css = d.querySelector('style').textContent;
+  const diag = css.match(/#diagram\s*\{[^}]*\}/)[0];
+  assert.match(diag, /max-width:\s*1200px/, 'ограничение ширины схемы');
+  assert.match(diag, /margin-left:\s*auto/, 'центрирование по горизонтали');
+  assert.match(diag, /margin-right:\s*auto/, 'центрирование по горизонтали');
+  dom.window.close();
+});
+
+test('пиллы: длинный текст обрезается до 50 символов многоточием, полный текст в title', () => {
+  const { dom, d, NPE } = setup();
+  const long = 'x'.repeat(60);
+  seedSpec({ NPE }, { policyTypes: ['Ingress'], ingress: [{ from: [{ podSelector: { matchLabels: { 'some-really-long-key-name': long } } }] }] });
+  const sign = d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-sign');
+  const full = `pod:some-really-long-key-name=${long}`;
+  assert.ok(full.length > 50, 'проверка: полный текст длиннее лимита');
+  assert.equal(sign.textContent.length, 50, 'видимая длина — ровно 50 символов');
+  assert.ok(sign.textContent.endsWith('…'), 'видимая часть заканчивается многоточием');
+  assert.equal(sign.getAttribute('title'), full, 'полный текст доступен в title');
+  // много портов — пилл портов тоже обрезается
+  const manyPorts = Array.from({ length: 12 }, (_, i) => ({ port: 8000 + i, protocol: 'TCP' }));
+  seedSpec({ NPE }, { policyTypes: ['Ingress'], ingress: [{ from: [{ podSelector: {} }], ports: manyPorts }] });
+  const portsPill = d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-ports');
+  assert.ok(portsPill.textContent.length <= 50, `пилл портов <= 50 символов, найдено ${portsPill.textContent.length}`);
+  assert.ok(portsPill.textContent.endsWith('…'));
+  assert.ok(portsPill.getAttribute('title'), 'полный список портов в title');
+  // короткий текст — без обрезки и без title
+  seedSpec({ NPE }, { policyTypes: ['Ingress'], ingress: [{ from: [{ podSelector: { matchLabels: { role: 'fe' } } }] }] });
+  const sign2 = d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-sign');
+  assert.equal(sign2.textContent, 'pod:role=fe');
+  assert.equal(sign2.getAttribute('title'), null, 'короткий пилл без title');
   dom.window.close();
 });

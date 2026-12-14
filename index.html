@@ -19,7 +19,7 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .yaml-panel-actions { display: flex; gap: 8px; margin-left: auto; }
 .yaml-panel-actions button { border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-family: inherit; font-size: 13px; }
 .yaml-panel-actions .btn-copy { background: #0f62fe; color: #fff; }
-#diagram { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 48px; min-width: 1100px; flex: 1 0 auto; padding: 0 32px; box-sizing: border-box; }
+#diagram { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 48px; min-width: 1100px; max-width: 1200px; margin-left: auto; margin-right: auto; width: 100%; flex: 1 0 auto; padding: 0 32px; box-sizing: border-box; }
 #arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .col { display: flex; flex-direction: column; }
 /* содержимое боковых колонок притянуто к внешнему краю — у стрелок больше пространства */
@@ -699,8 +699,8 @@ const DEFAULT_TARGETS = {
 };
 
 // какая форма чипа полностью покрывает какую дефолтную цель: цель скрывается
-// (вместе со стрелкой), если в этой же зоне есть чип БЕЗ портов, чей охват
-// совпадает с целью; форма чипа определяется через inferTemplate по шаблону
+// (вместе со стрелкой), если в этой же зоне есть чип, чей охват совпадает с целью;
+// форма чипа определяется через inferTemplate по шаблону
 const TARGET_COVER_TPL = {
   'Any endpoint': 'anyEndpoint',
   'Everything in the namespace': 'anyPod',
@@ -708,6 +708,22 @@ const TARGET_COVER_TPL = {
   'Rest of the traffic': 'everything',
   'Kubernetes DNS': 'k8sDns',
 };
+
+// цель «Kubernetes DNS» — узкая (это и есть DNS-трафик): покрывается правилом
+// формы kube-dns, если его порты включают DNS-порты 53/udp+53/tcp либо портов нет
+// вовсе (тогда покрываются все). Широкие цели («Any endpoint», «Everything…»)
+// по-прежнему требуют чипа БЕЗ портов — они покрывают весь трафик, а правило с
+// портами лишь его часть.
+function chipCoversTarget(chip, dir, zone, target) {
+  if (chip.zone !== zone || chip.peer === undefined) return false;
+  const coverTpl = TARGET_COVER_TPL[target];
+  if (inferTemplate(dir, zone, chip.peer) !== coverTpl) return false;
+  const ports = Array.isArray(chip.ports) ? chip.ports : [];
+  if (coverTpl !== 'k8sDns') return ports.length === 0;
+  if (ports.length === 0) return true;
+  const hasProto = proto => ports.some(p => isPlainObject(p) && p.protocol === proto && Number(p.port) === 53);
+  return hasProto('UDP') && hasProto('TCP');
+}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -735,6 +751,15 @@ function togglePolicyType(type, on) {
   setState(state);
 }
 
+// лимит видимой длины пилла: длинный текст обрезаем многоточием,
+// полный текст дублируем в title (иначе текст вылезает за границы колонки)
+const SIGN_LIMIT = 50;
+function setPillText(el, text) {
+  const long = text.length > SIGN_LIMIT;
+  el.textContent = long ? text.slice(0, SIGN_LIMIT - 1) + '…' : text;
+  if (long) el.title = text;
+}
+
 function buildChip(dir, chip) {
   const chipEl = document.createElement('div');
   chipEl.className = 'chip';
@@ -744,16 +769,16 @@ function buildChip(dir, chip) {
   for (const sign of Array.isArray(chip.signs) ? chip.signs : []) {
     const sEl = document.createElement('span');
     sEl.className = 'chip-sign';
-    sEl.textContent = sign;
+    setPillText(sEl, sign);
     chipEl.appendChild(sEl);
   }
   // порты правила — отдельный пилл;
   // если порты не указаны, показываем «0/any» (все порты, любой протокол)
   const portsEl = document.createElement('span');
   portsEl.className = 'chip-ports';
-  portsEl.textContent = (Array.isArray(chip.ports) && chip.ports.length)
+  setPillText(portsEl, (Array.isArray(chip.ports) && chip.ports.length)
     ? portsToText(chip.ports)
-    : '0/any';
+    : '0/any');
   chipEl.appendChild(portsEl);
   const editBtn = document.createElement('button');
   editBtn.className = 'chip-edit';
@@ -844,15 +869,11 @@ function buildColumn(dir) {
       if (chip.zone === matchZone) list.appendChild(buildChip(dir, chip));
     }
     if (list.children.length) card.appendChild(list);
-    // дефолтные цели (ниже чипов): цель скрывается, если в этой же зоне есть чип
-    // без портов, полностью покрывающий цель (TARGET_COVER_TPL); стрелка скрытой
-    // цели исчезает автоматически — стрелки рисуются по элементам .default-target
+    // дефолтные цели (ниже чипов): цель скрывается, если в этой же зоне есть чип,
+    // полностью покрывающий цель (chipCoversTarget); стрелка скрытой цели
+    // исчезает автоматически — стрелки рисуются по элементам .default-target
     const targets = (DEFAULT_TARGETS[dir][z.zone] || []).filter(t =>
-      !model.chips.some(chip =>
-        chip.zone === matchZone &&
-        chip.peer !== undefined &&
-        !(Array.isArray(chip.ports) && chip.ports.length) &&
-        inferTemplate(dir, matchZone, chip.peer) === TARGET_COVER_TPL[t]));
+      !model.chips.some(chip => chipCoversTarget(chip, dir, matchZone, t)));
     if (targets.length) {
       const tWrap = document.createElement('div');
       tWrap.className = 'default-targets';
