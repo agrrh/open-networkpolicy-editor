@@ -38,7 +38,7 @@ function loadSmoke() {
 test('e2e: загрузка handmade политики — чипы и стрелки', () => {
   const { dom, d } = loadSmoke();
   assert.equal(d.querySelectorAll('.slice-card[data-dir="egress"][data-zone="outside"] .chip').length, 1);
-  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="outside"] .chip-label').textContent, '198.51.100.0/24');
+  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="outside"] .chip-sign').textContent, 'cidr:198.51.100.0/24');
   assert.equal(d.querySelectorAll('.slice-card[data-dir="egress"][data-zone="cluster"] .chip').length, 1);
   assert.equal(d.querySelectorAll('.slice-card[data-dir="ingress"] .chip').length, 0);
   const paths = d.querySelectorAll('#arrows > path');

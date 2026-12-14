@@ -61,8 +61,9 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
    (чипы разрешающие — цвет «allowed» как у замка/стрелок); текст того же
    размера; порты — отдельный лейбл-пилл */
 .chip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: #f4f4f4; border: 1px solid #0f9960; color: #161616; border-radius: 4px; padding: 4px 8px; font-size: 13px; }
-.chip-label { flex: 1; }
-.chip-ports { background: #e0e0e0; border-radius: 3px; padding: 1px 6px; white-space: nowrap; }
+/* пиллы признаков и портов — один стиль */
+.chip-sign, .chip-ports { background: #e0e0e0; border-radius: 3px; padding: 1px 6px; white-space: nowrap; }
+.chip-edit { margin-left: auto; }
 .chip button { border: none; background: transparent; cursor: pointer; color: inherit; opacity: .55; border-radius: 3px; }
 .chip button:hover { opacity: 1; background: rgba(22,22,22,.08); }
 .default-targets { display: flex; flex-direction: column; gap: 4px; }
@@ -565,7 +566,7 @@ function readPolicyFromSearch(search) {
   return yamlToPolicy(yaml);
 }
 
-// ===== классификация и подписи =====
+// ===== классификация и признаки =====
 function classifyPeer(peer) {
   if (!isPlainObject(peer)) return 'any';
   if (Object.keys(peer).length === 0) return 'any';
@@ -574,12 +575,8 @@ function classifyPeer(peer) {
   return 'sameNs';
 }
 
-function renderLabels(labels) {
-  return Object.entries(labels || {}).map(([k, v]) => `${k}=${v}`).join(', ');
-}
-
 // каждое выражение — отдельной строкой «key Operator values» (для блоков-лейблов
-// целевого блока); renderExprs склеивает их для текстовых саммари
+// целевого блока podSelector)
 function exprStrings(exprs) {
   return (exprs || []).map(e => {
     if (!isPlainObject(e)) return '';
@@ -588,46 +585,57 @@ function exprStrings(exprs) {
   }).filter(Boolean);
 }
 
-function renderExprs(exprs) {
-  return exprStrings(exprs).join('; ');
+// «признаки» peer'а — отдельные пиллы на чипе с префиксом типа:
+// namespace:..., pod:foo=bar, pod:foo in [bar,baz], cidr:..., !cidr:...
+function exprSign(e, prefix) {
+  const key = typeof e.key === 'string' ? e.key : '';
+  const vals = Array.isArray(e.values) ? e.values : [];
+  if (e.operator === 'In') return `${prefix}:${key} in [${vals.join(',')}]`;
+  if (e.operator === 'NotIn') return `${prefix}:${key} notin [${vals.join(',')}]`;
+  if (e.operator === 'Exists') return `${prefix}:${key} exists`;
+  if (e.operator === 'DoesNotExist') return `${prefix}:${key} !exists`;
+  return `${prefix}:${key}`;
 }
 
-function renderSelector(sel) {
-  const parts = [];
-  if (isPlainObject(sel) && isPlainObject(sel.matchLabels) && Object.keys(sel.matchLabels).length) {
-    parts.push(renderLabels(sel.matchLabels));
+// метки и выражения селектора → пиллы «prefix:k=v» / «prefix:key op [vals]»;
+// метка имени неймспейса выводится без ключа: namespace:<имя>
+function selectorSigns(sel, prefix) {
+  const signs = [];
+  if (isPlainObject(sel) && isPlainObject(sel.matchLabels)) {
+    for (const [k, v] of Object.entries(sel.matchLabels)) {
+      if (prefix === 'namespace' && k === NS_NAME_LABEL) signs.push(`${prefix}:${v}`);
+      else signs.push(`${prefix}:${k}=${v}`);
+    }
   }
-  if (isPlainObject(sel) && Array.isArray(sel.matchExpressions) && sel.matchExpressions.length) {
-    parts.push(renderExprs(sel.matchExpressions));
+  if (isPlainObject(sel) && Array.isArray(sel.matchExpressions)) {
+    for (const e of sel.matchExpressions) if (isPlainObject(e)) signs.push(exprSign(e, prefix));
   }
-  return parts.join('; ');
+  return signs;
 }
 
-function chipLabel(peer, policyNs) {
+function peerSigns(peer) {
   const zone = classifyPeer(peer);
-  if (zone === 'any') return 'Any traffic';
+  if (zone === 'any') return [];
   if (zone === 'ipBlock') {
     const ib = isPlainObject(peer.ipBlock) ? peer.ipBlock : {};
-    let s = typeof ib.cidr === 'string' ? ib.cidr : '';
-    if (Array.isArray(ib.except) && ib.except.length) s += ` (except ${ib.except.join(', ')})`;
-    return s;
+    const signs = [];
+    if (typeof ib.cidr === 'string' && ib.cidr) signs.push(`cidr:${ib.cidr}`);
+    if (Array.isArray(ib.except)) for (const c of ib.except) signs.push(`!cidr:${String(c)}`);
+    return signs;
   }
   if (zone === 'sameNs') {
-    const r = renderSelector(peer.podSelector);
-    return r || `all pods in namespace ${policyNs || '(no namespace)'}`;
+    // пустой podSelector (anyPod) — «любой под» в неймспейсе политики
+    return selectorIsEmpty(peer.podSelector) ? ['pod:any'] : selectorSigns(peer.podSelector, 'pod');
   }
-  // cluster
-  const nsSel = isPlainObject(peer.namespaceSelector) ? peer.namespaceSelector : {};
-  const nsName = isPlainObject(nsSel.matchLabels) ? nsSel.matchLabels[NS_NAME_LABEL] : undefined;
-  let nsPart;
-  if (typeof nsName === 'string' && nsName.length) {
-    nsPart = `in NS ${nsName}`;
-  } else {
-    const r = renderSelector(nsSel);
-    nsPart = r ? `in NS ${r}` : 'whole cluster';
+  // cluster: неймспейс-селектор + (опционально) pod-селектор
+  const signs = [];
+  signs.push(...(selectorIsEmpty(peer.namespaceSelector)
+    ? ['namespace:any']
+    : selectorSigns(peer.namespaceSelector, 'namespace')));
+  if (peer.podSelector !== undefined) {
+    signs.push(...(selectorIsEmpty(peer.podSelector) ? ['pod:any'] : selectorSigns(peer.podSelector, 'pod')));
   }
-  const podR = peer.podSelector !== undefined ? renderSelector(peer.podSelector) : '';
-  return podR ? `${nsPart} pods ${podR}` : nsPart;
+  return signs;
 }
 
 function columnModel(state, dir) {
@@ -641,17 +649,16 @@ function columnModel(state, dir) {
     return { mode: 'unrestricted', chips: [], denyAll: false, hiddenRulesCount: rules.length };
   }
   const peerKey = dir === 'ingress' ? 'from' : 'to';
-  const ns = (isPlainObject(state.metadata) && typeof state.metadata.namespace === 'string') ? state.metadata.namespace : '';
   const chips = [];
   rules.forEach((rule, i) => {
     if (!isPlainObject(rule)) return;
     const items = Array.isArray(rule[peerKey]) ? rule[peerKey] : [];
     const ports = Array.isArray(rule.ports) ? rule.ports : [];
     if (items.length === 0) {
-      chips.push({ ruleIdx: i, itemIdx: -1, peer: undefined, zone: 'any', label: 'Any traffic', ports });
+      chips.push({ ruleIdx: i, itemIdx: -1, peer: undefined, zone: 'any', signs: [], ports });
     } else {
       items.forEach((peer, j) => {
-        chips.push({ ruleIdx: i, itemIdx: j, peer, zone: classifyPeer(peer), label: chipLabel(peer, ns), ports });
+        chips.push({ ruleIdx: i, itemIdx: j, peer, zone: classifyPeer(peer), signs: peerSigns(peer), ports });
       });
     }
   });
@@ -659,7 +666,7 @@ function columnModel(state, dir) {
 }
 
 window.NPE.classifyPeer = classifyPeer;
-window.NPE.chipLabel = chipLabel;
+window.NPE.peerSigns = peerSigns;
 window.NPE.columnModel = columnModel;
 
 // ===== состояние и рендер =====
@@ -733,11 +740,14 @@ function buildChip(dir, chip) {
   chipEl.className = 'chip';
   chipEl.dataset.ruleIdx = String(chip.ruleIdx);
   chipEl.dataset.itemIdx = String(chip.itemIdx);
-  const label = document.createElement('span');
-  label.className = 'chip-label';
-  label.textContent = chip.label;
-  chipEl.appendChild(label);
-  // порты правила — отдельный лейбл, чтобы правила визуально отличались;
+  // признаки правила — отдельные пиллы с префиксом (namespace:/pod:/cidr:/!cidr:)
+  for (const sign of Array.isArray(chip.signs) ? chip.signs : []) {
+    const sEl = document.createElement('span');
+    sEl.className = 'chip-sign';
+    sEl.textContent = sign;
+    chipEl.appendChild(sEl);
+  }
+  // порты правила — отдельный пилл;
   // если порты не указаны, показываем «0/any» (все порты, любой протокол)
   const portsEl = document.createElement('span');
   portsEl.className = 'chip-ports';

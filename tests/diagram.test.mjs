@@ -42,8 +42,9 @@ test('богатая политика: чипы по зонам', () => {
   seedRich({ d, NPE });
   const ingChips = d.querySelectorAll('.slice-card[data-dir="ingress"] .chip');
   assert.equal(ingChips.length, 2);
-  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-label').textContent, 'role=frontend');
-  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .chip-label').textContent, 'in NS kube-system pods k8s-app=kube-dns');
+  const signsOf = sel => [...d.querySelector(sel).querySelectorAll('.chip-sign')].map(e => e.textContent);
+  assert.deepEqual(signsOf('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip'), ['pod:role=frontend']);
+  assert.deepEqual(signsOf('.slice-card[data-dir="egress"][data-zone="cluster"] .chip'), ['namespace:kube-system', 'pod:k8s-app=kube-dns']);
   assert.equal(d.querySelector('#pod-name').textContent, 'allow-web-and-dns');
   assert.ok(d.querySelector('.lock-btn[data-dir="ingress"]').classList.contains('lock-closed'), 'policyTypes содержит Ingress — замок закрыт');
   dom.window.close();
@@ -367,8 +368,8 @@ test('чипы правил: селектор и порты отдельными
   assert.equal(pill('.slice-card[data-dir="ingress"][data-zone="sameNs"]'), '8080/tcp', 'порты — отдельный лейбл');
   assert.equal(pill('.slice-card[data-dir="ingress"][data-zone="outside"]'), '443/tcp');
   assert.equal(pill('.slice-card[data-dir="egress"][data-zone="cluster"]'), '53/udp');
-  // лейбл селектора (основной текст) остаётся
-  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-label').textContent, 'role=frontend');
+  // селектор — пилл-признак с префиксом pod:
+  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-sign').textContent, 'pod:role=frontend');
   // у дефолтных таргетов пиллов нет
   assert.equal(d.querySelector('.default-target .chip-ports'), null);
   // правило без портов — пилл «0/any» (все порты, любой протокол)

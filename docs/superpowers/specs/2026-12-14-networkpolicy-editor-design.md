@@ -250,6 +250,18 @@ selector = { matchLabels: {k:v}, matchExpressions: [ {key, operator, values} ] }
   портов: если у правила порты не указаны (применимы все), показывается «0/any»
   (все порты, любой протокол); иначе — portsToText как раньше. Легаси-чипы зоны
   «any» не рендерятся, поэтому не затронуты.*
+- *Обновление 2026-12-14 (признаки правила — пиллы с префиксами): сплошной текст
+  селектора на чипе (chipLabel) заменён на набор пиллов-признаков .chip-sign с
+  префиксом типа: «namespace:...» (неймспейс-селектор; метка kubernetes.io/metadata.name
+  — без ключа: namespace:<имя>, прочие метки namespace:k=v, выражения
+  namespace:key op [vals]), «pod:foo=bar» / «pod:foo in [bar,baz]» (pod-селектор;
+  NotIn → notin [...], Exists → exists, DoesNotExist → !exists), «cidr:...» и
+  «!cidr:...» (ipBlock и его except — по пилле на каждое исключение). Пустые
+  селекторы: pod:any / namespace:any (anyPod, everything). Функции peerSigns/
+  selectorSigns/exprSign вместо chipLabel (удалены вместе с осиротевшими
+  renderSelector/renderExprs/renderLabels; exprStrings остался — для целевого
+  блока). Колонка чипа: пиллы признаков + пилл портов + кнопки (✎ прижат вправо,
+  margin-left:auto); стиль .chip-sign общий с .chip-ports.*
 - *Обновление 2026-12-14 (целевой блок Pod): раскладка блоков podSelector —
   инлайн-строка с переносом (flex-wrap: wrap), выровнена по ЛЕВОМУ краю
   (justify-content: flex-start); каждый лейбл matchLabels («k=v») и каждое

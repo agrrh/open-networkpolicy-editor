@@ -111,7 +111,8 @@ test('From CIDR: cidr + исключения; порты текстом; чип 
   assert.equal(egr.length, 1);
   assert.deepEqual(plain(egr[0].to[0]), { ipBlock: { cidr: '192.0.2.0/24', except: ['192.0.2.0/28'] } });
   assert.deepEqual(plain(egr[0].ports), [{ port: 443, protocol: 'TCP' }]);
-  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="outside"] .chip-label').textContent, '192.0.2.0/24 (except 192.0.2.0/28)');
+  const signs = [...d.querySelector('.slice-card[data-dir="egress"][data-zone="outside"] .chip').querySelectorAll('.chip-sign')].map(e => e.textContent);
+  assert.deepEqual(signs, ['cidr:192.0.2.0/24', '!cidr:192.0.2.0/28']);
   dom.window.close();
 });
 
@@ -225,7 +226,8 @@ test('редактирование чипа: шаблон выводится и�
   setVal(dom, podKey.closest('.label-row').querySelector('.label-val'), 'core-dns');
   click(dom, m.querySelector('.btn-apply'));
   assert.equal(NPE.getState().spec.egress[0].to[0].podSelector.matchLabels['k8s-app'], 'core-dns');
-  assert.equal(d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .chip-label').textContent, 'in NS kube-system pods k8s-app=core-dns');
+  const signs2 = [...d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .chip').querySelectorAll('.chip-sign')].map(e => e.textContent);
+  assert.deepEqual(signs2, ['namespace:kube-system', 'pod:k8s-app=core-dns']);
   // ingress sameNs role=frontend → specificPods: pod-редактор есть
   click(dom, d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-edit'));
   m = modal(d);
