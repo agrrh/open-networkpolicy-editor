@@ -1,68 +1,69 @@
 # Open NetworkPolicy Editor
 
-Визуальный редактор стандартных объектов `NetworkPolicy` (`networking.k8s.io/v1`) —
-клон [editor.networkpolicy.io](https://editor.networkpolicy.io). Политика собирается
-«из кубиков» на наглядной схеме, а её состояние живёт в URL: результат можно
-сохранить ссылкой и открыть в другом месте.
+A visual editor for standard `NetworkPolicy` objects (`networking.k8s.io/v1`) -
+a clone of [editor.networkpolicy.io](https://editor.networkpolicy.io). The policy
+is assembled "from blocks" on a clear diagram, and its state lives in the URL:
+the result can be saved as a link and opened somewhere else.
 
-Всё приложение — **один HTML-файл** (`index.html`): без сборки, без внешних
-зависимостей, библиотеки инлайнятся (js-yaml 4.1.0, Prism 1.29.0).
+The whole application is a **single HTML file** (`index.html`): no build step, no
+external dependencies, libraries inlined (js-yaml 4.1.0, Prism 1.29.0).
 
-## Запуск
+## Usage
 
-Просто откройте `index.html` в браузере — работает прямо из файловой системы
-(`file://`) или с любого статического хостинга. Сервер не нужен.
+Just open `index.html` in a browser - it works right from the filesystem
+(`file://`) or from any static hosting. No server required.
 
-## Возможности
+## Features
 
-- **Схема трафика**: «3 блока слева (Ingress) → целевой Pod → 3 блока справа
-  (Egress)». Зоны: Outside cluster / In Namespace / In Cluster. Любое изменение
-  политики мгновенно перерисовывает схему и стрелки.
-- **Правила**: в каждой зоне — кнопка «+ Add rule» с меню шаблонов (any endpoint,
-  CIDR, any pod, specific pods, namespace, Kubernetes DNS и т.д.). Каждый чип
-  правила можно изменить (✎) или удалить (✕).
-- **Селекторы**: `namespaceSelector` / `podSelector` (matchLabels +
-  matchExpressions: In / NotIn / Exists / DoesNotExist), `ipBlock` с `except`.
-  Признаки правила отображаются пиллами с префиксом: `pod:foo=bar`,
+- **Traffic diagram**: "3 blocks on the left (Ingress) -> target Pod -> 3 blocks
+  on the right (Egress)". Zones: Outside cluster / In Namespace / In Cluster. Any
+  change to the policy redraws the diagram and the arrows instantly.
+- **Rules**: each zone has a "+ Add rule" button with a template menu (any
+  endpoint, CIDR, any pod, specific pods, namespace, Kubernetes DNS, etc.). Each
+  rule chip can be edited or removed.
+- **Selectors**: `namespaceSelector` / `podSelector` (matchLabels +
+  matchExpressions: In / NotIn / Exists / DoesNotExist), `ipBlock` with `except`.
+  A rule's signs are shown as pills with a prefix: `pod:foo=bar`,
   `pod:foo in [bar,baz]`, `cidr:10.0.0.0/8`, `!cidr:10.0.0.0/24`.
-- **Порты**: одно текстовое поле в модалке правила (`80/tcp, 53/udp`); на чипе —
-  пилл портов, правило без портов показывает `0/any`.
-- **policyTypes**: переключатели Ingress/Egress (замки у центральной карточки).
-  Когда направление закрыто, дефолтные цели подсвечиваются как deny.
-- **Целевой Pod**: карточка с именем, namespace и podSelector (visual-редактор
-  по клику); селектор отображается теми же пиллами, что и в чипах правил.
-- **YAML-панель**: двухсторонняя синхронизация со схемой, подсветка синтаксиса,
-  номера строк, показ ошибок парсинга; высоту можно тянуть ресайзером.
-- **URL-синхронизация**: политика кодируется в base64url и уходит в GET-параметр
-  `np` (через `history.replaceState`). Кнопки: **Reset**, **Copy link**,
-  **Download** (скачать YAML-файл). На `file://` адресная строка не обновляется
-  (replaceState недоступен) — кнопка **Copy link** при этом работает как обычно
-  и копирует ссылку в буфер.
-- **UI на английском**; комментарии в коде и внутренняя документация — на русском.
+- **Ports**: a single text field in the rule modal (`80/tcp, 53/udp`); the chip
+  shows a ports pill, and a rule without ports shows `0/any`.
+- **policyTypes**: Ingress/Egress toggles (locks on the central card). When a
+  direction is closed, the default targets are highlighted as deny.
+- **Target Pod**: a card with name, namespace and podSelector (visual editor on
+  click); the selector is shown with the same pills as in the rule chips.
+- **YAML panel**: two-way sync with the diagram, syntax highlighting, line
+  numbers, parse-error display; the height can be adjusted by dragging the
+  resizer.
+- **URL sync**: the policy is base64url-encoded into the `np` GET parameter (via
+  `history.replaceState`). Buttons: **Reset**, **Copy link**, **Download** (save
+  the YAML file). On `file://` the address bar is not updated (replaceState is
+  unavailable), but the **Copy link** button still works as usual and copies the
+  link to the clipboard.
+- The UI is in English; code comments and internal documentation are in Russian.
 
-## Ограничения (осознанные не-цели)
+## Limitations (conscious non-goals)
 
-- Одна политика за раз (multi-document YAML не поддерживается).
-- Нет Cilium/CiliumNetworkPolicy, L7-правил (HTTP/FQDN), ICMP.
-- Нет подключения к кластеру / kubectl / валидации через api-server.
+- One policy at a time (multi-document YAML is not supported).
+- No Cilium/CiliumNetworkPolicy, no L7 rules (HTTP/FQDN), no ICMP.
+- No cluster connection / kubectl / api-server validation.
 
-## Разработка
+## Development
 
-Тесты — на `node:test` + [jsdom](https://github.com/jsdom/jsdom) (браузер не
-нужен): 113 тестов, покрывающих модель данных, схему, модалки, YAML-панель,
-URL-обмен и валидацию.
+Tests run on `node:test` + [jsdom](https://github.com/jsdom/jsdom) (no browser
+needed): 113 tests covering the data model, diagram, modals, YAML panel, URL
+exchange and validation.
 
 ```bash
-npm install   # jsdom (dev-зависимость)
+npm install   # jsdom (dev dependency)
 npm test      # node --test
 ```
 
-Требования к Node — как у jsdom 31: `^22.22.2 || ^24.15.0 || >=26.0.0`.
+Node requirements - the same as jsdom 31: `^22.22.2 || ^24.15.0 || >=26.0.0`.
 
-### Структура
+### Structure
 
 ```
-index.html    — всё приложение (разметка, CSS, JS, инлайновые библиотеки)
-tests/        — тесты (*.test.mjs) + harness/fixtures/helpers
-docs/         — дизайн-спека и план реализации (на русском)
+index.html    - the whole application (markup, CSS, JS, inlined libraries)
+tests/        - tests (*.test.mjs) + harness/fixtures/helpers
+docs/         - design spec and implementation plan (in Russian)
 ```
