@@ -343,6 +343,7 @@ test('чипы: текст одного размера с дефолтными �
   const bdChip = chip.match(/border:\s*([^;}]+)/)[1].trim();
   const bdDef = def.match(/border:\s*([^;}]+)/)[1].trim();
   assert.notEqual(bdChip, bdDef, 'обводка чипа отличается от обводки дефолтных таргетов');
+  assert.match(bdChip, /#0f9960/, 'обводка чипа зелёная — чипы разрешающие');
   dom.window.close();
 });
 
