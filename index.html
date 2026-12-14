@@ -788,8 +788,14 @@ function removeChipItem(dir, chip) {
   const items = Array.isArray(rule[peerKey]) ? rule[peerKey] : null;
   if (!items || chip.itemIdx < 0 || chip.itemIdx >= items.length) return;
   const next = items.filter((_, j) => j !== chip.itemIdx);
-  if (next.length === 0) delete rule[peerKey];
-  else rule[peerKey] = next;
+  if (next.length === 0) {
+    // удаление последнего peer-item удаляет правило ЦЕЛИКОМ: иначе в YAML
+    // остаются «осиротевшие» ports без from/to, а правило без from/to в k8s
+    // означает «все источники на этих портах» — тихая смена семантики
+    arr.splice(chip.ruleIdx, 1);
+  } else {
+    rule[peerKey] = next;
+  }
   setState(state);
 }
 

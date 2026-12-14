@@ -120,14 +120,43 @@ test('клик по замку тогглает policyType: визуализац
   dom.window.close();
 });
 
-test('удаление последнего peer-item оставляет правило «любой источник»', () => {
+test('удаление последнего peer-item удаляет правило целиком: в YAML не остаётся осиротевших ports', () => {
   const { dom, window, d, NPE } = setup();
   seedRich({ d, NPE });
   const chip = d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip');
   chip.querySelector('.chip-remove').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-  const rule = NPE.getState().spec.ingress[0];
-  assert.ok(!('from' in rule));
-  assert.ok(rule.ports);
+  const ingress = NPE.getState().spec.ingress;
+  assert.equal(ingress.length, 1, 'правило с единственным peer-item удалено целиком');
+  assert.ok(ingress[0].from[0].ipBlock, 'другое правило (ipBlock) не задето');
+  assert.ok(!/8080/.test(d.querySelector('#yaml-text').value),
+    'порт удалённого правила не остался в YAML как осиротевший ports');
+  dom.window.close();
+});
+
+test('удаление одного peer-item из правила с несколькими peer\'ами сохраняет правило и его порты', () => {
+  const { dom, window, d, NPE } = setup();
+  NPE.setState(NPE.normalizePolicy({
+    metadata: { name: 'multi-peer' },
+    spec: {
+      policyTypes: ['Ingress'],
+      ingress: [{
+        from: [
+          { podSelector: { matchLabels: { role: 'frontend' } } },
+          { ipBlock: { cidr: '203.0.113.0/24' } },
+        ],
+        ports: [{ protocol: 'TCP', port: 8080 }],
+      }],
+    },
+  }).policy);
+  assert.equal(d.querySelectorAll('.slice-card[data-dir="ingress"] .chip').length, 2);
+  const chip = d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip');
+  chip.querySelector('.chip-remove').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  const rules = NPE.getState().spec.ingress;
+  assert.equal(rules.length, 1, 'правило осталось — у него ещё есть peer-item');
+  assert.equal(rules[0].from.length, 1);
+  assert.ok(rules[0].from[0].ipBlock, 'остался ipBlock peer');
+  assert.deepEqual(plain(rules[0].ports), [{ port: 8080, protocol: 'TCP' }],
+    'порты правила сохранены (ports — уровень правила, а не peer-item)');
   dom.window.close();
 });
 
