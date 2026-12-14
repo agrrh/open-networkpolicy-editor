@@ -91,15 +91,14 @@ test('правило без портов: ключ ports не создаётся
   dom.window.close();
 });
 
-test('правило с портами: числовые port/protocol сохраняются', () => {
+test('правило с портами: port/protocol из текстового поля сохраняются', () => {
   const dom = loadApp();
   const d = dom.window.document;
   openIngressRule(dom);
-  // чекбокса «All ports» нет: предлагаем одну пустую строку и заполняем её
+  // чекбокса «All ports» и строк портов нет — одно текстовое поле
   assert.equal(d.querySelector('#modal-rule .ports-all'), null, 'чекбокса All ports больше нет');
-  assert.equal(d.querySelectorAll('#modal-rule .port-row').length, 1, 'одна предложенная пустая строка');
-  setVal(d.querySelector('.port-num'), '9000');
-  setVal(d.querySelector('.port-proto'), 'UDP');
+  assert.equal(d.querySelectorAll('#modal-rule .port-row').length, 0, 'строк портов нет');
+  setVal(d.querySelector('#modal-rule .ports-text'), '9000/UDP');
   click(dom, d.querySelector('#modal-rule .btn-apply'));
   const st = dom.window.NPE.getState();
   const rule = st.spec.ingress[st.spec.ingress.length - 1];
@@ -109,22 +108,22 @@ test('правило с портами: числовые port/protocol сохр�
   dom.window.close();
 });
 
-test('endPort без port блокирует применение', () => {
+test('порт вне диапазона блокирует применение', () => {
   const dom = loadApp();
   const d = dom.window.document;
   openIngressRule(dom);
-  setVal(d.querySelector('#modal-rule .port-row .port-end'), '9000'); // port пуст, строка «заполнена»
+  setVal(d.querySelector('#modal-rule .ports-text'), '70000/tcp');
   click(dom, d.querySelector('#modal-rule .btn-apply'));
   assert.ok(d.querySelector('#modal-rule').classList.contains('open'), 'модалка остаётся открыта');
   assert.ok(d.querySelector('#modal-rule .modal-errors').textContent.length > 0, 'ошибка показана');
   dom.window.close();
 });
 
-test('стррока порта только с protocol блокирует применение', () => {
+test('битый протокол в портах блокирует применение', () => {
   const dom = loadApp();
   const d = dom.window.document;
   openIngressRule(dom);
-  setVal(d.querySelector('#modal-rule .port-row .port-proto'), 'TCP'); // port пуст
+  setVal(d.querySelector('#modal-rule .ports-text'), '80/bogus');
   click(dom, d.querySelector('#modal-rule .btn-apply'));
   assert.ok(d.querySelector('#modal-rule').classList.contains('open'));
   assert.ok(d.querySelector('#modal-rule .modal-errors').textContent.length > 0, 'ошибка показана');
