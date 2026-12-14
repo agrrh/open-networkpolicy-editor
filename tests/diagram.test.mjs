@@ -358,6 +358,18 @@ test('чипы: текст одного размера с дефолтными �
   dom.window.close();
 });
 
+test('пиллы: единый шрифт 13px и в чипах правил, и в блоке целевого pod-а', () => {
+  const { dom, d } = setup();
+  const css = d.querySelector('style').textContent;
+  const sign = css.match(/\.chip-sign,\s*\.chip-ports\s*\{[^}]*\}/)[0];
+  assert.ok(sign, 'правило .chip-sign, .chip-ports существует');
+  const fs = sign.match(/font-size:\s*(\d+)px/);
+  assert.ok(fs, 'у пиллов задан явный font-size (иначе в pod-блоке наследуется дефолтный)');
+  const chip = css.match(/\.chip\s*\{[^}]*\}/)[0];
+  assert.equal(fs[1], chip.match(/font-size:\s*(\d+)px/)[1], 'размер пилл = размер текста чипа');
+  dom.window.close();
+});
+
 test('чипы правил: селектор и порты отдельными лейблами', () => {
   const { dom, d, NPE } = setup();
   seedRich({ d, NPE });
