@@ -325,3 +325,86 @@ test('pod selector: разделитель «Pod selector» и блоки-лей
     ['tier In web,api', 'debug Exists']);
   dom.window.close();
 });
+
+// ===== чипы: размер текста, серый фон, пилл портов; стрелки дефолтных целей при запрете =====
+
+test('чипы: текст одного размера с дефолтными таргетами, серый фон, своя обводка', () => {
+  const { dom, d } = setup();
+  const css = d.querySelector('style').textContent;
+  const chip = css.match(/\.chip\s*\{[^}]*\}/)[0];
+  const def = css.match(/\.default-target\s*\{[^}]*\}/)[0];
+  const fsChip = chip.match(/font-size:\s*(\d+)px/);
+  const fsDef = def.match(/font-size:\s*(\d+)px/);
+  assert.ok(fsChip, 'у чипа задан font-size');
+  assert.ok(fsDef, 'у дефолтного таргета задан font-size');
+  assert.equal(fsChip[1], fsDef[1], 'размер текста одинаковый');
+  assert.match(chip, /background:\s*#f4f4f4/, 'фон чипа — серый, как у дефолтных таргетов');
+  assert.match(def, /background:\s*#f4f4f4/);
+  const bdChip = chip.match(/border:\s*([^;}]+)/)[1].trim();
+  const bdDef = def.match(/border:\s*([^;}]+)/)[1].trim();
+  assert.notEqual(bdChip, bdDef, 'обводка чипа отличается от обводки дефолтных таргетов');
+  dom.window.close();
+});
+
+test('чипы правил: селектор и порты отдельными лейблами', () => {
+  const { dom, d, NPE } = setup();
+  seedRich({ d, NPE });
+  const pill = sel => {
+    const el = d.querySelector(sel + ' .chip-ports');
+    return el ? el.textContent : null;
+  };
+  assert.equal(pill('.slice-card[data-dir="ingress"][data-zone="sameNs"]'), '8080/tcp', 'порты — отдельный лейбл');
+  assert.equal(pill('.slice-card[data-dir="ingress"][data-zone="outside"]'), '443/tcp');
+  assert.equal(pill('.slice-card[data-dir="egress"][data-zone="cluster"]'), '53/udp');
+  // лейбл селектора (основной текст) остаётся
+  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-label').textContent, 'role=frontend');
+  // у дефолтных таргетов пиллов нет
+  assert.equal(d.querySelector('.default-target .chip-ports'), null);
+  // правило без портов — без пилла
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { policyTypes: ['Ingress'], ingress: [{ from: [{ podSelector: {} }] }] } }).policy);
+  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-ports'), null, 'без портов — без пилла');
+  dom.window.close();
+});
+
+test('замок закрыт: стрелки дефолтных целей — deny, чипы правил — ok', () => {
+  const { dom, d, NPE } = setup();
+  // замки открыты (unrestricted): все строки ok
+  const rowsAll = () => [...d.querySelectorAll('#arrows > path[data-kind]')];
+  assert.ok(rowsAll().length > 0, 'строки различимы по data-kind');
+  for (const p of rowsAll()) assert.ok(p.classList.contains('arrow-ok'), `unrestricted: ${p.dataset.kind} ok`);
+  seedRich({ d, NPE });
+  // restricted: дефолтные цели deny, чипы ok
+  const defIn = [...d.querySelectorAll('#arrows > path[data-dir="ingress"][data-kind="default"]')];
+  assert.ok(defIn.length >= 3);
+  for (const p of defIn) assert.ok(p.classList.contains('arrow-deny'), 'ingress: дефолтные цели deny');
+  const chipIn = [...d.querySelectorAll('#arrows > path[data-dir="ingress"][data-kind="chip"]')];
+  assert.ok(chipIn.length >= 2);
+  for (const p of chipIn) assert.ok(p.classList.contains('arrow-ok'), 'ingress: чипы правил ok');
+  const defEg = [...d.querySelectorAll('#arrows > path[data-dir="egress"][data-kind="default"]')];
+  assert.ok(defEg.length >= 4);
+  for (const p of defEg) {
+    assert.ok(p.classList.contains('arrow-deny'), 'egress: дефолтные цели deny');
+    assert.equal(p.getAttribute('marker-end'), 'url(#arrow-head-deny)', 'egress deny — красный наконечник');
+  }
+  const chipEg = [...d.querySelectorAll('#arrows > path[data-dir="egress"][data-kind="chip"]')];
+  assert.ok(chipEg.length >= 1);
+  for (const p of chipEg) assert.ok(p.classList.contains('arrow-ok'));
+  // подводящая стрелка ingress остаётся на уровне направления (есть чипы — ok)
+  const feed = d.querySelector('#arrows > path[data-role="feed"]');
+  assert.ok(feed.classList.contains('arrow-ok'));
+  dom.window.close();
+});
+
+test('deny-all: все строки ingress — deny; egress без ограничений — ok', () => {
+  const { dom, d, NPE } = setup();
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { policyTypes: ['Ingress'], ingress: [] } }).policy);
+  const ingRows = [...d.querySelectorAll('#arrows > path[data-dir="ingress"][data-kind]')];
+  assert.ok(ingRows.length >= 3);
+  for (const p of ingRows) assert.ok(p.classList.contains('arrow-deny'), 'deny-all: строки deny');
+  const feed = d.querySelector('#arrows > path[data-role="feed"]');
+  assert.ok(feed.classList.contains('arrow-deny'), 'подводящая стрелка deny');
+  const egRows = [...d.querySelectorAll('#arrows > path[data-dir="egress"][data-kind]')];
+  assert.ok(egRows.length >= 4);
+  for (const p of egRows) assert.ok(p.classList.contains('arrow-ok'), 'egress unrestricted — ok');
+  dom.window.close();
+});

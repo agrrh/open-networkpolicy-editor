@@ -56,10 +56,13 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .pod-labels { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .pod-label { background: #edf5ff; border: 1px solid #d0e2ff; color: #0f62fe; border-radius: 4px; padding: 3px 8px; font-size: 12px; }
 .chip-list { display: flex; flex-direction: column; gap: 4px; }
-.chip { display: flex; align-items: center; gap: 6px; background: #defbe6; border: 1px solid #a7f0ba; color: #0e6027; border-radius: 4px; padding: 4px 8px; }
+/* чипы реальных правил: серый фон как у дефолтных таргетов, но своя (сплошная
+   тёмная) обводка; текст того же размера; порты — отдельный лейбл-пилл */
+.chip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: #f4f4f4; border: 1px solid #8d8d8d; color: #161616; border-radius: 4px; padding: 4px 8px; font-size: 13px; }
 .chip-label { flex: 1; }
+.chip-ports { background: #e0e0e0; border-radius: 3px; padding: 1px 6px; white-space: nowrap; }
 .chip button { border: none; background: transparent; cursor: pointer; color: inherit; opacity: .55; border-radius: 3px; }
-.chip button:hover { opacity: 1; background: rgba(14,96,39,.12); }
+.chip button:hover { opacity: 1; background: rgba(22,22,22,.08); }
 .default-targets { display: flex; flex-direction: column; gap: 4px; }
 .default-target { background: #f4f4f4; border: 1px dashed #c6c6c6; color: #525252; border-radius: 4px; padding: 4px 8px; font-size: 13px; }
 .add-rule-btn { flex: 0 0 auto; white-space: nowrap; border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-family: inherit; }
@@ -641,11 +644,12 @@ function columnModel(state, dir) {
   rules.forEach((rule, i) => {
     if (!isPlainObject(rule)) return;
     const items = Array.isArray(rule[peerKey]) ? rule[peerKey] : [];
+    const ports = Array.isArray(rule.ports) ? rule.ports : [];
     if (items.length === 0) {
-      chips.push({ ruleIdx: i, itemIdx: -1, peer: undefined, zone: 'any', label: 'Any traffic' });
+      chips.push({ ruleIdx: i, itemIdx: -1, peer: undefined, zone: 'any', label: 'Any traffic', ports });
     } else {
       items.forEach((peer, j) => {
-        chips.push({ ruleIdx: i, itemIdx: j, peer, zone: classifyPeer(peer), label: chipLabel(peer, ns) });
+        chips.push({ ruleIdx: i, itemIdx: j, peer, zone: classifyPeer(peer), label: chipLabel(peer, ns), ports });
       });
     }
   });
@@ -720,6 +724,13 @@ function buildChip(dir, chip) {
   label.className = 'chip-label';
   label.textContent = chip.label;
   chipEl.appendChild(label);
+  // порты правила — отдельный лейбл, чтобы правила визуально отличались
+  if (Array.isArray(chip.ports) && chip.ports.length) {
+    const portsEl = document.createElement('span');
+    portsEl.className = 'chip-ports';
+    portsEl.textContent = portsToText(chip.ports);
+    chipEl.appendChild(portsEl);
+  }
   const editBtn = document.createElement('button');
   editBtn.className = 'chip-edit';
   editBtn.type = 'button';
@@ -1049,13 +1060,22 @@ function drawArrows() {
     right: r.right - dRect.left, bottom: r.bottom - dRect.top,
   });
 
+  const dirModel = { ingress: columnModel(state, 'ingress'), egress: columnModel(state, 'egress') };
+
+  // статус подводящего ствола/стрелки: уровень всего направления
   function sideArrowState(dir) {
-    const model = columnModel(state, dir);
+    const model = dirModel[dir];
     if (model.mode === 'unrestricted') return 'ok';
     if (model.denyAll) return 'deny';
     return model.chips.length ? 'ok' : 'deny';
   }
   const dirState = { ingress: sideArrowState('ingress'), egress: sideArrowState('egress') };
+
+  // статус отдельной строки: когда запрет по умолчанию включён (замок закрыт),
+  // дефолтные цели — deny (по умолчанию запрещено), чипы реальных правил — ok
+  // (явное разрешение); без ограничений всё ok
+  const rowArrowState = (dir, kind) =>
+    dirModel[dir].mode === 'unrestricted' ? 'ok' : (kind === 'default' ? 'deny' : 'ok');
 
   // стрелки идут от каждого блока-строки в карточках зон: чип реального правила
   // и каждая дефолтная цель. Строки собираются по направлениям в DOM-порядке
@@ -1065,7 +1085,11 @@ function drawArrows() {
     const dir = card.dataset.dir;
     if (!rowSources[dir]) continue;
     for (const el of card.querySelectorAll('.chip, .default-target')) {
-      rowSources[dir].push({ el, zone: card.dataset.zone });
+      rowSources[dir].push({
+        el,
+        zone: card.dataset.zone,
+        kind: el.classList.contains('default-target') ? 'default' : 'chip',
+      });
     }
   }
 
@@ -1102,7 +1126,6 @@ function drawArrows() {
 
   // ---- ingress: строка → шина → общая точка; затем одна стрелка в замок
   {
-    const st = dirState.ingress;
     const { cy, edge } = lockSide('ingress');
     const busX = edge - BUS_IN;
     rowSources.ingress.forEach((rowObj, i) => {
@@ -1110,18 +1133,20 @@ function drawArrows() {
       const x1 = r ? r.right : FB.leftX;
       const y1 = r ? r.top + (r.bottom - r.top) / 2 : 60 + i * 45;
       if (![x1, y1, busX, cy].every(Number.isFinite)) return;
-      mkPath(busFeedPath(x1, y1, busX, cy), 'ingress', rowObj.zone, st, null);
+      // статус строки: при закрытом замке дефолтные цели — deny, чипы — ok
+      const p = mkPath(busFeedPath(x1, y1, busX, cy), 'ingress', rowObj.zone, rowArrowState('ingress', rowObj.kind), null);
+      p.dataset.kind = rowObj.kind;
     });
-    // подводящая стрелка: общая точка → грань замка (единственный наконечник ingress)
+    // подводящая стрелка: общая точка → грань замка (единственный наконечник ingress);
+    // статус — на уровне направления
     if ([busX, cy, edge].every(Number.isFinite)) {
-      const feed = mkPath(`M ${busX} ${cy} L ${edge - 1} ${cy}`, 'ingress', null, st, headFor(st));
+      const feed = mkPath(`M ${busX} ${cy} L ${edge - 1} ${cy}`, 'ingress', null, dirState.ingress, headFor(dirState.ingress));
       feed.dataset.role = 'feed';
     }
   }
 
   // ---- egress: ствол от замка → вертикаль до уровня строки → прямой вход в строку
   {
-    const st = dirState.egress;
     const { cy, edge } = lockSide('egress');
     const busX = edge + BUS_OUT;
     rowSources.egress.forEach((rowObj, i) => {
@@ -1129,7 +1154,9 @@ function drawArrows() {
       const x2 = r ? r.left : FB.rightX;
       const y2 = r ? r.top + (r.bottom - r.top) / 2 : 60 + i * 45;
       if (![edge, cy, busX, x2, y2].every(Number.isFinite)) return;
-      mkPath(elbowPath(edge, cy, x2, y2, busX), 'egress', rowObj.zone, st, headFor(st));
+      const st = rowArrowState('egress', rowObj.kind);
+      const p = mkPath(elbowPath(edge, cy, x2, y2, busX), 'egress', rowObj.zone, st, headFor(st));
+      p.dataset.kind = rowObj.kind;
     });
   }
 }
