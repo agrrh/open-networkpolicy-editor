@@ -284,6 +284,18 @@ test('целевой блок: apiVersion сверху серым, строка 
   dom.window.close();
 });
 
+test('целевой блок той же ширины, что карточки зон (380px, border-box)', () => {
+  const { dom, d } = setup();
+  const css = d.querySelector('style').textContent;
+  const slice = css.match(/\.slice-card\s*\{[^}]*\}/)[0];
+  const pod = css.match(/#pod-card\s*\{[^}]*\}/)[0];
+  assert.match(slice, /max-width:\s*380px/, 'карточка зоны — максимум 380px');
+  assert.match(pod, /width:\s*380px/, 'целевой блок — 380px');
+  assert.match(pod, /box-sizing:\s*border-box/, 'у целевого блока border-box (-padding не расширяет ширину)');
+  assert.doesNotMatch(pod, /min-width:\s*220px/, 'старый min-width: 220px убран');
+  dom.window.close();
+});
+
 test('замки на одном уровне с разделителем podSelector', () => {
   const { dom, d } = setup();
   const divRow = d.querySelector('#pod-selector-divider').closest('.pod-divider-row');

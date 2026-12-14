@@ -31,7 +31,8 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .slice-card { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); width: 100%; max-width: 380px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
 .slice-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .slice-card-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
-#pod-card { background: #fff; border: 2px solid #0f62fe; border-radius: 8px; padding: 16px; min-width: 220px; align-self: center; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.12); position: relative; }
+/* ширина как у карточек зон (.slice-card: width 100%, max-width 380px) — фиксированные 380px */
+#pod-card { background: #fff; border: 2px solid #0f62fe; border-radius: 8px; padding: 16px; width: 380px; box-sizing: border-box; align-self: center; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.12); position: relative; }
 /* целевой блок: строки «ключ: значение» + блоки-лейблы podSelector */
 #pod-name { font-weight: 700; }
 .pod-meta { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; text-align: left; }
