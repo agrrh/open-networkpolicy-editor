@@ -10,8 +10,11 @@ external dependencies, libraries inlined (js-yaml 4.1.0, Prism 1.29.0).
 
 ## Usage
 
-Just open `index.html` in a browser - it works right from the filesystem
-(`file://`) or from any static hosting. No server required.
+The main scenario is the hosted version:
+[https://agrrh.github.io/open-networkpolicy-editor/](https://agrrh.github.io/open-networkpolicy-editor/)
+
+You can also host it yourself or just open it from the filesystem (`file://`):
+the whole app is a single `index.html` file, no server required.
 
 ## Features
 
@@ -65,5 +68,4 @@ Node requirements - the same as jsdom 31: `^22.22.2 || ^24.15.0 || >=26.0.0`.
 ```
 index.html    - the whole application (markup, CSS, JS, inlined libraries)
 tests/        - tests (*.test.mjs) + harness/fixtures/helpers
-docs/         - design spec and implementation plan (in Russian)
 ```
