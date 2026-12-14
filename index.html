@@ -53,8 +53,8 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .pod-divider-row { position: relative; display: flex; align-items: center; margin: 4px -16px; padding: 0 16px; }
 .pod-selector-divider { display: flex; align-items: center; gap: 8px; flex: 1; color: #8d8d8d; font-size: 11px; letter-spacing: .04em; white-space: nowrap; }
 .pod-selector-divider::before, .pod-selector-divider::after { content: ''; flex: 1; height: 1px; background: #e0e0e0; }
-/* блоки podSelector: каждый лейбл/выражение — отдельная строка */
-.pod-labels { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+/* блоки podSelector: инлайн-строка с переносом, выровнена по левому краю */
+.pod-labels { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
 .pod-label { background: #edf5ff; border: 1px solid #d0e2ff; color: #0f62fe; border-radius: 4px; padding: 3px 8px; font-size: 12px; }
 .chip-list { display: flex; flex-direction: column; gap: 4px; }
 /* чипы реальных правил: серый фон как у дефолтных таргетов; обводка зелёная
