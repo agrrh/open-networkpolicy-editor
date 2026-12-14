@@ -307,33 +307,33 @@ test('замки на одном уровне с разделителем podSel
   dom.window.close();
 });
 
-test('pod selector: разделитель «Pod selector» и блоки-лейблы', () => {
+test('pod selector: разделитель «Pod selector» и пиллы как в чипах правил', () => {
   const { dom, d, NPE } = setup();
   const div = d.querySelector('#pod-selector-divider');
   assert.ok(div, 'разделитель существует');
   assert.equal(div.textContent, 'Pod selector');
-  // дефолт: podSelector {} → один блок «any pod»
-  assert.deepEqual([...d.querySelectorAll('#pod-labels .pod-label')].map(e => e.textContent), ['any pod']);
-  // богатая политика: app=web
+  // дефолт: podSelector {} → пилл «pod:any» (как пустой podSelector в чипах)
+  assert.deepEqual([...d.querySelectorAll('#pod-labels .chip-sign')].map(e => e.textContent), ['pod:any']);
+  // богатая политика: pod:app=web
   seedRich({ d, NPE });
-  assert.deepEqual([...d.querySelectorAll('#pod-labels .pod-label')].map(e => e.textContent), ['app=web']);
-  // matchExpressions → блок на каждое выражение
+  assert.deepEqual([...d.querySelectorAll('#pod-labels .chip-sign')].map(e => e.textContent), ['pod:app=web']);
+  // matchExpressions → пилл на каждое выражение (формат как в чипах: in [...]/exists)
   NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { podSelector: { matchExpressions: [
     { key: 'tier', operator: 'In', values: ['web', 'api'] },
     { key: 'debug', operator: 'Exists' },
   ] } } }).policy);
-  assert.deepEqual([...d.querySelectorAll('#pod-labels .pod-label')].map(e => e.textContent),
-    ['tier In web,api', 'debug Exists']);
-  // лейблы обратно inline (горизонтальная переносимая строка), выровнены по левому краю
+  assert.deepEqual([...d.querySelectorAll('#pod-labels .chip-sign')].map(e => e.textContent),
+    ['pod:tier in [web,api]', 'pod:debug exists']);
+  // пиллы остались inline (горизонтальная переносимая строка), выровнены по левому краю
   const css = d.querySelector('style').textContent;
   const labelsCss = css.match(/\.pod-labels\s*\{[^}]*\}/)[0];
-  assert.match(labelsCss, /flex-wrap:\s*wrap/, 'лейблы inline — строка с переносом');
+  assert.match(labelsCss, /flex-wrap:\s*wrap/, 'пиллы inline — строка с переносом');
   assert.doesNotMatch(labelsCss, /flex-direction:\s*column/, 'без вертикальной раскладки');
   assert.match(labelsCss, /justify-content:\s*flex-start/, 'выравнивание по левому краю');
-  // смешанный случай: matchLabels + matchExpressions — каждый в своём блоке
+  // смешанный случай: matchLabels + matchExpressions — каждый в своём пилле
   NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { podSelector: { matchLabels: { app: 'web', tier: 'frontend' }, matchExpressions: [{ key: 'env', operator: 'In', values: ['prod'] }] } } }).policy);
-  assert.deepEqual([...d.querySelectorAll('#pod-labels .pod-label')].map(e => e.textContent),
-    ['app=web', 'tier=frontend', 'env In prod']);
+  assert.deepEqual([...d.querySelectorAll('#pod-labels .chip-sign')].map(e => e.textContent),
+    ['pod:app=web', 'pod:tier=frontend', 'pod:env in [prod]']);
   dom.window.close();
 });
 

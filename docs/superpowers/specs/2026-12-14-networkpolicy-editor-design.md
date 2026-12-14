@@ -286,6 +286,15 @@ selector = { matchLabels: {k:v}, matchExpressions: [ {key, operator, values} ] }
   «#yaml-panel > * { width: 100%; max-width: 1400px; margin-left/right: auto;
   box-sizing: border-box }» — панель сама занимает 100% ширины, её дети
   центрируются и не расползаются на широких мониторах.*
+- *Обновление 2026-12-14 (селекторы целевого pod-а — как в чипах правил): блоки
+  podSelector в центральной карточке рендерятся теми же пиллами .chip-sign, что и
+  признаки на чипах правил: pod:k=v для меток, pod:key in/notin [vals] /
+  pod:key exists / pod:key !exists для выражений, пустой селектор → pod:any
+  (ранее: отдельные блоки .pod-label с текстом «k=v» / «key Operator values» /
+  «any pod»). Данные берутся из selectorSigns(podSelector, 'pod'); обрезка длинных
+  пиллов (setPillText, 50 символов) применяется так же. Контейнер .pod-labels
+  (инлайн-строка с переносом, слева) сохранён; мёртвые podLabelBlocks/exprStrings
+  и CSS .pod-label удалены.*
 - Центральная карточка: имя политики (`metadata.name`), namespace, сводка podSelector,
   два переключателя policyTypes («Ingress», «Egress») — чекбоксы/тогглы.
   *Обновление 2026-12-14: баннеры «общей политики» в колонках убраны; вместо них на

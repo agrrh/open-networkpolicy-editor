@@ -58,7 +58,6 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .pod-selector-divider::before, .pod-selector-divider::after { content: ''; flex: 1; height: 1px; background: #e0e0e0; }
 /* блоки podSelector: инлайн-строка с переносом, выровнена по левому краю */
 .pod-labels { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
-.pod-label { background: #edf5ff; border: 1px solid #d0e2ff; color: #0f62fe; border-radius: 4px; padding: 3px 8px; font-size: 12px; }
 .chip-list { display: flex; flex-direction: column; gap: 4px; }
 /* чипы реальных правил: серый фон как у дефолтных таргетов; обводка зелёная
    (чипы разрешающие — цвет «allowed» как у замка/стрелок); текст того же
@@ -578,16 +577,6 @@ function classifyPeer(peer) {
   return 'sameNs';
 }
 
-// каждое выражение — отдельной строкой «key Operator values» (для блоков-лейблов
-// целевого блока podSelector)
-function exprStrings(exprs) {
-  return (exprs || []).map(e => {
-    if (!isPlainObject(e)) return '';
-    if (e.operator === 'Exists' || e.operator === 'DoesNotExist') return `${e.key} ${e.operator}`;
-    return `${e.key} ${e.operator} ${(e.values || []).join(',')}`;
-  }).filter(Boolean);
-}
-
 // «признаки» peer'а — отдельные пиллы на чипе с префиксом типа:
 // namespace:..., pod:foo=bar, pod:foo in [bar,baz], cidr:..., !cidr:...
 function exprSign(e, prefix) {
@@ -729,18 +718,6 @@ function chipCoversTarget(chip, dir, zone, target) {
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-
-// блоки-лейблы podSelector для целевого блока: каждая метка matchLabels как «k=v»,
-// каждое выражение matchExpressions отдельным блоком; пустой селектор → «any pod»
-function podLabelBlocks() {
-  const sel = state.spec.podSelector;
-  const blocks = [];
-  if (isPlainObject(sel) && isPlainObject(sel.matchLabels)) {
-    for (const [k, v] of Object.entries(sel.matchLabels)) blocks.push(`${k}=${v}`);
-  }
-  blocks.push(...exprStrings(isPlainObject(sel) && Array.isArray(sel.matchExpressions) ? sel.matchExpressions : []));
-  return blocks.length ? blocks : ['any pod'];
-}
 
 function togglePolicyType(type, on) {
   const cur = Array.isArray(state.spec.policyTypes) ? [...state.spec.policyTypes] : [];
@@ -1026,11 +1003,15 @@ function buildPodCard() {
   const labels = document.createElement('div');
   labels.className = 'pod-labels';
   labels.id = 'pod-labels';
-  for (const text of podLabelBlocks()) {
-    const b = document.createElement('span');
-    b.className = 'pod-label';
-    b.textContent = text;
-    labels.appendChild(b);
+  // селектор целевого пода — те же пиллы, что и в чипах правил:
+  // pod:k=v / pod:key op [vals]; пустой селектор → pod:any
+  const podSel = state.spec.podSelector;
+  const signs = selectorIsEmpty(podSel) ? ['pod:any'] : selectorSigns(podSel, 'pod');
+  for (const sign of signs) {
+    const s = document.createElement('span');
+    s.className = 'chip-sign';
+    setPillText(s, sign);
+    labels.appendChild(s);
   }
   card.appendChild(labels);
 

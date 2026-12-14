@@ -63,7 +63,7 @@ test('модалка Edit: Apply меняет имя, неймспейс и ле
   assert.equal(st.spec.podSelector.matchLabels.app, 'api');
   assert.ok(!d.querySelector('#modal-edit').classList.contains('open'), 'модалка закрыта');
   assert.equal(d.querySelector('#pod-name').textContent, 'new-name', 'карточка обновлена');
-  assert.deepEqual([...d.querySelectorAll('#pod-labels .pod-label')].map(e => e.textContent), ['app=api']);
+  assert.deepEqual([...d.querySelectorAll('#pod-labels .chip-sign')].map(e => e.textContent), ['pod:app=api']);
   dom.window.close();
 });
 
