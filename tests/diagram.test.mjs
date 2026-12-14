@@ -251,32 +251,43 @@ test('замок: центр на границе pod, обводки нет, ц�
 });
 // ===== целевой блок: формат «ключ: значение» + блоки-лейблы podSelector =====
 
-test('целевой блок: строки name/namespace/apiVersion и карандаш Edit', () => {
-  const { dom, d } = setup();
-  // строка name: ключ + значение + карандаш Edit
-  const nameRow = d.querySelector('#pod-name').closest('.pod-meta-row');
-  assert.ok(nameRow, 'значение name внутри .pod-meta-row');
-  assert.match(nameRow.textContent, /name:/, 'ключ «name:»');
+test('целевой блок: apiVersion сверху серым, строка «namespace / name» с карандашом', () => {
+  const { dom, d, NPE } = setup();
+  const meta = d.querySelector('.pod-meta');
+  assert.ok(meta, 'контейнер .pod-meta существует');
+  const rows = [...meta.querySelectorAll('.pod-meta-row')];
+  assert.equal(rows.length, 2, 'две строки: apiVersion и namespace/name');
+  // первая строка — apiVersion: серая, только значение, без ключа
+  assert.ok(rows[0].classList.contains('pod-apirow'), 'первая строка — серая apiVersion');
+  assert.equal(d.querySelector('#pod-apiversion').textContent, 'networking.k8s.io/v1');
+  const css = d.querySelector('style').textContent;
+  assert.match(css, /\.pod-apirow\s*\{[^}]*color:\s*#8d8d8d/, 'строка apiVersion серая #8d8d8d');
+  // вторая строка: значения через слэш + карандаш Edit
+  const nameRow = rows[1];
+  assert.equal(nameRow.textContent.replace(/\s+/g, ' ').trim(), 'your-namespace / untitled-policy');
+  assert.equal(d.querySelector('#pod-ns').textContent, 'your-namespace');
   assert.equal(d.querySelector('#pod-name').textContent, 'untitled-policy');
   const edit = d.querySelector('#pod-edit');
   assert.ok(edit, 'карандаш Edit существует');
   assert.equal(edit.getAttribute('aria-label'), 'Edit');
-  assert.ok(nameRow.contains(edit), 'карандаш — на строке name');
-  // строка namespace
-  const nsRow = d.querySelector('#pod-ns').closest('.pod-meta-row');
-  assert.match(nsRow.textContent, /namespace:/, 'ключ «namespace:»');
-  assert.equal(d.querySelector('#pod-ns').textContent, 'your-namespace');
-  // apiVersion — серым, только отображение
-  const apiVal = d.querySelector('#pod-apiversion');
-  assert.ok(apiVal, 'значение apiVersion существует');
-  assert.equal(apiVal.textContent, 'networking.k8s.io/v1');
-  const apiRow = apiVal.closest('.pod-meta-row');
-  assert.match(apiRow.textContent, /apiVersion:/, 'ключ «apiVersion:»');
-  assert.ok(apiRow.classList.contains('pod-apirow'), 'класс серой строки pod-apirow');
-  const css = d.querySelector('style').textContent;
-  assert.match(css, /\.pod-apirow\s*\{[^}]*color:\s*#8d8d8d/, 'строка apiVersion серая #8d8d8d');
-  // старой кнопки-саммари больше нет
+  assert.ok(nameRow.contains(edit), 'карандаш на строке namespace/name');
+  // ключей «name:/namespace:/apiVersion:» больше нигде нет
+  assert.doesNotMatch(meta.textContent, /name:|namespace:|apiVersion:/, 'ключи убраны');
+  // без namespace показывается только имя
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 'solo' }, spec: {} }).policy);
+  const nameRow2 = d.querySelector('#pod-name').closest('.pod-meta-row');
+  assert.equal(nameRow2.textContent.trim(), 'solo', 'без namespace — только имя');
   assert.equal(d.querySelector('#pod-selector-summary'), null, 'старая кнопка-саммари убрана');
+  dom.window.close();
+});
+
+test('замки на одном уровне с разделителем podSelector', () => {
+  const { dom, d } = setup();
+  const divRow = d.querySelector('#pod-selector-divider').closest('.pod-divider-row');
+  assert.ok(divRow, 'разделитель обёрнут в .pod-divider-row');
+  assert.equal(divRow.querySelectorAll('.lock-btn').length, 2, 'оба замка внутри строки разделителя');
+  const css = d.querySelector('style').textContent;
+  assert.match(css, /\.pod-divider-row\s*\{[^}]*position:\s*relative/, 'строка разделителя — контейнер позиционирования замков');
   dom.window.close();
 });
 

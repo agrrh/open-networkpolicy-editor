@@ -36,13 +36,16 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 #pod-name { font-weight: 700; }
 .pod-meta { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; text-align: left; }
 .pod-meta-row { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
-.pod-key { color: #525252; flex: 0 0 auto; }
 .pod-value { color: #161616; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-sep { color: #8d8d8d; flex: 0 0 auto; }
 .pod-apirow { color: #8d8d8d; }
 .pod-apirow .pod-key, .pod-apirow .pod-value { color: inherit; }
 .pod-edit-btn { margin-left: auto; flex: 0 0 auto; border: none; background: transparent; cursor: pointer; color: #525252; padding: 2px 4px; border-radius: 4px; display: flex; align-items: center; }
 .pod-edit-btn:hover { color: #0f62fe; background: #edf5ff; }
-.pod-selector-divider { display: flex; align-items: center; gap: 8px; color: #8d8d8d; font-size: 11px; letter-spacing: .04em; margin: 4px 0 8px; white-space: nowrap; }
+/* разделитель «Pod selector»: полная ширина карточки (negative margin в padding),
+   позиционирующий контейнер замков — они на одном уровне с подписью */
+.pod-divider-row { position: relative; display: flex; align-items: center; margin: 4px -16px; padding: 0 16px; }
+.pod-selector-divider { display: flex; align-items: center; gap: 8px; flex: 1; color: #8d8d8d; font-size: 11px; letter-spacing: .04em; white-space: nowrap; }
 .pod-selector-divider::before, .pod-selector-divider::after { content: ''; flex: 1; height: 1px; background: #e0e0e0; }
 .pod-labels { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .pod-label { background: #edf5ff; border: 1px solid #d0e2ff; color: #0f62fe; border-radius: 4px; padding: 3px 8px; font-size: 12px; }
@@ -869,25 +872,41 @@ function buildEditButton() {
   return btn;
 }
 
-// целевой блок: строки «name: …» (с карандашом Edit), «namespace: …»,
-// серая «apiVersion: …», разделитель «Pod selector» и блоки-лейблы селектора
+// целевой блок: серая apiVersion, строка «namespace / name» с карандашом Edit,
+// разделитель «Pod selector» (замки policy — на одном уровне с ним) и блоки-лейблы
 function buildPodCard() {
   const card = document.createElement('div');
   card.id = 'pod-card';
-
-  card.appendChild(buildLockButton('ingress'));
-  card.appendChild(buildLockButton('egress'));
 
   const meta = isPlainObject(state.metadata) ? state.metadata : {};
   const podMeta = document.createElement('div');
   podMeta.className = 'pod-meta';
 
+  // строка apiVersion: только значение, серым
+  const apiRow = document.createElement('div');
+  apiRow.className = 'pod-meta-row pod-apirow';
+  const api = document.createElement('span');
+  api.className = 'pod-value';
+  api.id = 'pod-apiversion';
+  api.textContent = state.apiVersion || API_VERSION;
+  apiRow.appendChild(api);
+  podMeta.appendChild(apiRow);
+
+  // строка «namespace / name» (без namespace — только имя) + карандаш Edit
   const nameRow = document.createElement('div');
   nameRow.className = 'pod-meta-row';
-  const nameKey = document.createElement('span');
-  nameKey.className = 'pod-key';
-  nameKey.textContent = 'name:';
-  nameRow.appendChild(nameKey);
+  const hasNs = typeof meta.namespace === 'string' && meta.namespace;
+  if (hasNs) {
+    const ns = document.createElement('span');
+    ns.className = 'pod-value';
+    ns.id = 'pod-ns';
+    ns.textContent = meta.namespace;
+    nameRow.appendChild(ns);
+    const sep = document.createElement('span');
+    sep.className = 'pod-sep';
+    sep.textContent = ' / ';
+    nameRow.appendChild(sep);
+  }
   const name = document.createElement('span');
   name.className = 'pod-value';
   name.id = 'pod-name';
@@ -896,39 +915,20 @@ function buildPodCard() {
   nameRow.appendChild(buildEditButton());
   podMeta.appendChild(nameRow);
 
-  const nsRow = document.createElement('div');
-  nsRow.className = 'pod-meta-row';
-  const nsKey = document.createElement('span');
-  nsKey.className = 'pod-key';
-  nsKey.textContent = 'namespace:';
-  nsRow.appendChild(nsKey);
-  const ns = document.createElement('span');
-  ns.className = 'pod-value';
-  ns.id = 'pod-ns';
-  ns.textContent = typeof meta.namespace === 'string' && meta.namespace ? meta.namespace : '(no namespace)';
-  nsRow.appendChild(ns);
-  podMeta.appendChild(nsRow);
-
-  const apiRow = document.createElement('div');
-  apiRow.className = 'pod-meta-row pod-apirow';
-  const apiKey = document.createElement('span');
-  apiKey.className = 'pod-key';
-  apiKey.textContent = 'apiVersion:';
-  apiRow.appendChild(apiKey);
-  const api = document.createElement('span');
-  api.className = 'pod-value';
-  api.id = 'pod-apiversion';
-  api.textContent = state.apiVersion || API_VERSION;
-  apiRow.appendChild(api);
-  podMeta.appendChild(apiRow);
-
   card.appendChild(podMeta);
 
+  // разделитель «Pod selector» на всю ширину; замки — внутри строки,
+  // по вертикали центр совпадает с подписью
+  const divRow = document.createElement('div');
+  divRow.className = 'pod-divider-row';
+  divRow.appendChild(buildLockButton('ingress'));
+  divRow.appendChild(buildLockButton('egress'));
   const divider = document.createElement('div');
   divider.className = 'pod-selector-divider';
   divider.id = 'pod-selector-divider';
   divider.textContent = 'Pod selector';
-  card.appendChild(divider);
+  divRow.appendChild(divider);
+  card.appendChild(divRow);
 
   const labels = document.createElement('div');
   labels.className = 'pod-labels';
