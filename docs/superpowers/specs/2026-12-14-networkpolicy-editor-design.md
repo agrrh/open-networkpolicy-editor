@@ -209,7 +209,8 @@ selector = { matchLabels: {k:v}, matchExpressions: [ {key, operator, values} ] }
   нет шапки, кнопка Add source/destination скрыта, когда все peer'ы
   фиксированные (иначе добавляет peer последнего редактируемого шаблона
   группы). ✕ у peer-item остаётся только в много-peer правилах. У specific
-  pods (cluster) и k8sDns подзаголовки «Namespace»/«Pods»; placeholder-ы:
+  pods (cluster), specific namespace и k8sDns подзаголовки «Namespace»/«Pods»
+  (у specific namespace — один «Namespace», добавлен по фидбэку пользователя); placeholder-ы:
   label key «app», label value «frontend», expr key «app», expr values
   «e.g. frontend, backend».*
 - *Обновление 2026-12-14 (порты — текстовое поле): строки портов, кнопка

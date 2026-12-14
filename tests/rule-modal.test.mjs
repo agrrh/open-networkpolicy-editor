@@ -179,10 +179,11 @@ test('In Namespace / In Cluster: состав редакторов по шабл
   assert.ok(note && /any pod/i.test(note.textContent), 'note про any pod');
   assert.equal(addPeerVisible(d), false, 'у фиксированного шаблона нет Add source');
   click(dom, d.querySelector('#modal-rule .btn-cancel'));
-  // specific namespace: только ns-редактор
+  // specific namespace: только ns-редактор с тайтлом «Namespace»
   openTplMenu(dom, d, 'ingress', 'cluster');
   pickTpl(dom, d, 'From specific namespace');
   assert.equal(modal(d).querySelectorAll('.peer-labels').length, 1, 'только ns-редактор');
+  assert.deepEqual(subheads(d), ['Namespace'], 'подзаголовок Namespace — выбор неймспейса');
   assert.equal(addPeerVisible(d), true, 'у редактируемого шаблона Add source есть');
   click(dom, d.querySelector('#modal-rule .btn-cancel'));
   // specific pods (cluster): ns + pod редакторы + подзаголовки + placeholder-ы

@@ -1872,7 +1872,9 @@ function openRuleModal(dir, opts = {}) {
       buildSelector(peer.podSelector, 'Pods');
     } else if (tpl === 'specificNamespace') {
       if (!isPlainObject(peer.namespaceSelector)) peer.namespaceSelector = {};
-      buildSelector(peer.namespaceSelector, null);
+      // тайтл «Namespace» — как у specific pods/k8sDns: поясняет, что здесь
+      // пользователь выбирает неймспейс
+      buildSelector(peer.namespaceSelector, 'Namespace');
     } else if (tpl === 'k8sDns') {
       addNote(`Kubernetes DNS: ${K8S_DNS_NS}/${K8S_DNS_POD}, ports 53 (UDP/TCP)`);
       if (!isPlainObject(peer.namespaceSelector)) peer.namespaceSelector = {};
