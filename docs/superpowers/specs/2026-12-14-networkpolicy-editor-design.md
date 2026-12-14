@@ -177,6 +177,29 @@ selector = { matchLabels: {k:v}, matchExpressions: [ {key, operator, values} ] }
   *Обновление 2026-12-14: карточка перестроена — шапка (заголовок зоны слева + кнопка «+ Add rule» справа, на одной строке), затем чипы реальных правил (сверху), затем статичный список «дефолтных целей» зоны/направления (снизу). Заголовки зон: «Outside cluster», «In Namespace», «In Cluster». Дефолтные цели — ingress: Outside «Any endpoint», In Namespace «Everything in the namespace», In Cluster «Everything in the cluster»; egress: Outside «Any endpoint», In Namespace «Everything in the namespace», In Cluster «Rest of the traffic» + «Kubernetes DNS». Чипы (✎/✕) сохранены для редактирования реальных правил.*
 - Чип — один peer-item правила (см. классификацию ниже): человекочитаемая подпись,
   кнопки ✎ (редактировать правило) и ✕ (убрать peer-item).
+- *Обновление 2026-12-14 (матрица шаблонов правил): не каждая группа может добавить
+  любое правило. Клик «+ Add rule» открывает меню шаблонов группы; выбор шаблона
+  открывает модалку правила с предзаполненным пресетом. Шаблоны:*
+  *Outside (in/out): «any endpoint» → ipBlock 0.0.0.0/0 (без исключений); «CIDR» →
+  ipBlock с исключениями. In Namespace: «any pod» → podSelector {}; «specific pods» →
+  podSelector с метками/выражениями. In Cluster: «everything in the cluster» →
+  namespaceSelector {} + podSelector {} (без редакторов, note); «specific namespace» →
+  только namespaceSelector; «specific pods» → namespaceSelector (опц.) + podSelector;
+  egress дополнительно «To Kubernetes DNS» → namespaceSelector
+  kubernetes.io/metadata.name=kube-system + podSelector k8s-app=kube-dns и порты
+  53/UDP+53/TCP предзаполнены. Dropdown типа peer'а в модалке ограничен шаблонами
+  группы peer'а (легаси-peer {} сохраняет опцию «Any traffic»); смена шаблона
+  сбрасывает peer пресетом и порты портами шаблона. Шаблон при редактировании
+  выводится из peer (inferTemplate); для нового правила — подсказка peerTpls (иначе
+  пустой specificPods неотличим от everything).*
+- *Обновление 2026-12-14 (порты): чекбокс «All ports» убран — в секции портов всегда
+  есть строки; по умолчанию одна пустая. Пустые строки игнорируются (нет ключа
+  ports = без ограничения); строка, где заполнено что-то кроме port (endPort/
+  protocol), блокирует apply с ошибкой. Кнопка «Delete rule»/«Add port» сохранены;
+  после удаления всех строк снова остаётся одна пустая.*
+- *Отказ от поля «комментарий»: пользователь хотел комментарий перед правилом в YAML,
+  но js-yaml не сохраняет комментарии — при первой же правке YAML-панели или
+  загрузке по ссылке они терялись; по условию пользователя поле не делается.*
 - Центральная карточка: имя политики (`metadata.name`), namespace, сводка podSelector,
   два переключателя policyTypes («Ingress», «Egress») — чекбоксы/тогглы.
   *Обновление 2026-12-14: баннеры «общей политики» в колонках убраны; вместо них на

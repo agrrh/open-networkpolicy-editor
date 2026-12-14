@@ -29,7 +29,12 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
    если контенту не хватает 80% — оболочка растёт и блоки занимают 100% и более */
 .col-inner { display: flex; flex-direction: column; gap: 12px; justify-content: space-between; min-height: 80%; width: 100%; max-width: 380px; box-sizing: border-box; margin-top: auto; margin-bottom: auto; }
 .slice-card { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); width: 100%; max-width: 380px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
-.slice-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.slice-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: relative; }
+/* меню шаблонов правила под «+ Add rule» */
+.rule-template-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; background: #fff; border: 1px solid #e0e0e0; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.18); min-width: 230px; padding: 4px; display: flex; flex-direction: column; }
+.tpl-item { border: none; background: transparent; text-align: left; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 13px; color: #161616; white-space: nowrap; }
+.tpl-item:hover { background: #edf5ff; color: #0f62fe; }
+.peer-tpl-note { font-size: 12px; color: #525252; padding: 6px 0 2px; }
 .slice-card-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
 /* ширина как у карточек зон (.slice-card: width 100%, max-width 380px) — фиксированные 380px */
 #pod-card { background: #fff; border: 2px solid #0f62fe; border-radius: 8px; padding: 16px; width: 380px; box-sizing: border-box; align-self: center; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.12); position: relative; }
@@ -772,9 +777,26 @@ function buildColumn(dir) {
     addBtn.dataset.dir = dir;
     addBtn.dataset.zone = z.zone;
     addBtn.textContent = '+ Add rule';
+    // меню шаблонов группы под кнопкой; повторный клик — закрыть
     addBtn.addEventListener('click', () => {
-      const presetZone = z.zone === 'outside' ? 'ipBlock' : z.zone;
-      openRuleModal(dir, { presetZone });
+      const wasOpen = !!head.querySelector('.rule-template-menu');
+      closeTplMenus();
+      if (wasOpen) return;
+      const menu = document.createElement('div');
+      menu.className = 'rule-template-menu';
+      for (const [tplId, label] of templatesFor(dir, z.zone)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'tpl-item';
+        b.dataset.tpl = tplId;
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          closeTplMenus();
+          openRuleModal(dir, { zone: z.zone, template: tplId });
+        });
+        menu.appendChild(b);
+      }
+      head.appendChild(menu);
     });
     head.appendChild(addBtn);
     card.appendChild(head);
@@ -1473,19 +1495,94 @@ function buildExprsEditor(container, exprsArr, onChange) {
   }));
 }
 
-// ===== модалка правила =====
-const PEER_TYPE_OPTIONS = [
-  ['sameNs', 'Pods in the same Namespace'],
-  ['cluster', 'Pods in other Namespaces'],
-  ['ipBlock', 'IP block'],
-  ['any', 'Any traffic'],
-];
+// ===== модалка правила: шаблоны по группам =====
+// Не каждая группа может добавить любое правило: у каждой группы свой список
+// шаблонов; шаблон задаёт пресет peer'а (и портов) и состав полей формы.
+const RULE_TEMPLATES = {
+  ingress: {
+    outside: [['anyEndpoint', 'From any endpoint'], ['cidr', 'From CIDR']],
+    sameNs: [['anyPod', 'From any pod'], ['specificPods', 'From specific pods']],
+    cluster: [
+      ['everything', 'From everything in the cluster'],
+      ['specificNamespace', 'From specific namespace'],
+      ['specificPods', 'From specific pods'],
+    ],
+  },
+  egress: {
+    outside: [['anyEndpoint', 'To any endpoint'], ['cidr', 'To CIDR']],
+    sameNs: [['anyPod', 'To any pod'], ['specificPods', 'To specific pods']],
+    cluster: [
+      ['k8sDns', 'To Kubernetes DNS'],
+      ['everything', 'To everything in the cluster'],
+      ['specificNamespace', 'To specific namespace'],
+      ['specificPods', 'To specific pods'],
+    ],
+  },
+};
 
-function presetPeer(zone) {
-  if (zone === 'sameNs') return { podSelector: {} };
-  if (zone === 'cluster') return { namespaceSelector: {} };
-  if (zone === 'ipBlock') return { ipBlock: { cidr: '' } };
-  return {};
+const ANY_ENDPOINT_CIDR = '0.0.0.0/0';
+const K8S_DNS_NS = 'kube-system';
+const K8S_DNS_POD_LABEL = 'k8s-app';
+const K8S_DNS_POD = 'kube-dns';
+
+function templatesFor(dir, zone) {
+  const byDir = RULE_TEMPLATES[dir] || RULE_TEMPLATES.ingress;
+  return byDir[zone] || byDir.outside;
+}
+
+// пресет peer'а по шаблону
+function templatePeer(dir, zone, tpl) {
+  switch (tpl) {
+    case 'anyEndpoint': return { ipBlock: { cidr: ANY_ENDPOINT_CIDR } };
+    case 'cidr': return { ipBlock: { cidr: '' } };
+    case 'k8sDns': return {
+      namespaceSelector: { matchLabels: { [NS_NAME_LABEL]: K8S_DNS_NS } },
+      podSelector: { matchLabels: { [K8S_DNS_POD_LABEL]: K8S_DNS_POD } },
+    };
+    case 'everything': return { namespaceSelector: {}, podSelector: {} };
+    case 'specificNamespace': return { namespaceSelector: {} };
+    case 'specificPods': return zone === 'cluster' ? { namespaceSelector: {}, podSelector: {} } : { podSelector: {} };
+    case 'anyPod': return { podSelector: {} };
+    default: return {};
+  }
+}
+
+// порты по шаблону: Kubernetes DNS — 53 UDP/TCP; у остальных пусто (предложим пустую строку)
+function templatePorts(tpl) {
+  return tpl === 'k8sDns' ? [{ port: 53, protocol: 'UDP' }, { port: 53, protocol: 'TCP' }] : [];
+}
+
+function selectorIsEmpty(sel) {
+  if (!isPlainObject(sel)) return true;
+  const hasLabels = isPlainObject(sel.matchLabels) && Object.keys(sel.matchLabels).length > 0;
+  const hasExprs = Array.isArray(sel.matchExpressions) && sel.matchExpressions.length > 0;
+  return !hasLabels && !hasExprs;
+}
+
+// шаблон по существующему peer'у (dropdown при редактировании); 'any' — легаси-peer {}
+function inferTemplate(dir, zone, peer) {
+  if (zone === 'any') return 'any';
+  const ids = templatesFor(dir, zone).map(([id]) => id);
+  let tpl;
+  if (zone === 'ipBlock') {
+    const ib = isPlainObject(peer.ipBlock) ? peer.ipBlock : {};
+    tpl = (ib.cidr === ANY_ENDPOINT_CIDR && !Array.isArray(ib.except)) ? 'anyEndpoint' : 'cidr';
+  } else if (zone === 'sameNs') {
+    tpl = selectorIsEmpty(peer.podSelector) ? 'anyPod' : 'specificPods';
+  } else {
+    // по наличию полей: без podSelector — specificNamespace; оба селектора пустые —
+    // everything; иначе specificPods (форму kube-dns распознаём отдельно)
+    const nsPresent = isPlainObject(peer.namespaceSelector);
+    const podPresent = isPlainObject(peer.podSelector);
+    const nsL = nsPresent && isPlainObject(peer.namespaceSelector.matchLabels) ? peer.namespaceSelector.matchLabels : {};
+    const podL = podPresent && isPlainObject(peer.podSelector.matchLabels) ? peer.podSelector.matchLabels : {};
+    if (nsL[NS_NAME_LABEL] === K8S_DNS_NS && podL[K8S_DNS_POD_LABEL] === K8S_DNS_POD) tpl = 'k8sDns';
+    else if (!podPresent) tpl = 'specificNamespace';
+    else if (nsPresent && selectorIsEmpty(peer.namespaceSelector) && selectorIsEmpty(peer.podSelector)) tpl = 'everything';
+    else tpl = 'specificPods';
+  }
+  // шаблон всегда из списка группы (в ingress нет k8sDns — форма kube-dns → specificPods)
+  return ids.includes(tpl) ? tpl : ids[ids.length - 1];
 }
 
 function cleanSelector(sel) {
@@ -1513,27 +1610,63 @@ function closeRuleModal() {
   if (m) m.classList.remove('open');
 }
 
+// меню шаблонов «+ Add rule»: закрытие всех открытые меню
+function closeTplMenus() {
+  for (const m of document.querySelectorAll('.rule-template-menu')) m.remove();
+}
+
+// клик вне меню и вне кнопки закрывает меню (capture — чтобы клик по самой
+// кнопке обрабатывался её own toggle-логикой)
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t && t.closest && (t.closest('.rule-template-menu') || t.closest('.add-rule-btn'))) return;
+  closeTplMenus();
+}, true);
+
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
+  closeTplMenus();
   for (const m of document.querySelectorAll('.modal-overlay.open')) m.classList.remove('open');
 });
 
 function openRuleModal(dir, opts = {}) {
-  const { ruleIdx, itemIdx, presetZone } = opts;
+  const { ruleIdx, itemIdx, zone: presetZone, template } = opts;
   const peerKey = dir === 'ingress' ? 'from' : 'to';
   const typeName = dir === 'ingress' ? 'Ingress' : 'Egress';
   const peersTitle = dir === 'ingress' ? 'Sources' : 'Destinations';
 
   let draft;
+  let newRuleTpl = null;
   if (ruleIdx != null && Array.isArray(state.spec[dir]) && isPlainObject(state.spec[dir][ruleIdx])) {
     draft = deepCopy(state.spec[dir][ruleIdx]) || {};
     if (!Array.isArray(draft[peerKey])) draft[peerKey] = [];
   } else {
-    draft = { [peerKey]: [presetPeer(presetZone)] };
+    const zone = presetZone || 'sameNs';
+    newRuleTpl = template || templatesFor(dir, zone)[0][0];
+    draft = { [peerKey]: [templatePeer(dir, zone, newRuleTpl)] };
   }
 
-  let portsAll = !Array.isArray(draft.ports) || draft.ports.length === 0;
-  let portsDraft = Array.isArray(draft.ports) ? deepCopy(draft.ports) : [];
+  // группа модалки: для новых peer'ов (кнопка Add source/destination) и для
+  // легаси-peer'ов {} без своей зоны; при редактировании — зона первого peer'а
+  let modalZone = presetZone;
+  if (!modalZone) {
+    const firstPeer = draft[peerKey][0];
+    const z0 = firstPeer !== undefined ? classifyPeer(firstPeer) : null;
+    modalZone = z0 && z0 !== 'any' ? z0 : 'sameNs';
+  }
+
+  // порты: предлагаем пустую строку; пустая строка = без ограничения (нет ports).
+  // у существующего правила берём его порты; у шаблона Kubernetes DNS — 53 UDP/TCP
+  let portsDraft;
+  if (Array.isArray(draft.ports) && draft.ports.length) portsDraft = deepCopy(draft.ports);
+  else portsDraft = templatePorts(newRuleTpl);
+  if (!portsDraft.length) portsDraft = [{}];
+
+  // подсказка шаблона для каждого peer'а: новое правило — выбранный в меню шаблон,
+  // редактирование — выводим из peer. держим в синхроне с draft[peerKey]; нужна там,
+  // где peer сам по себе неоднозначен (пустой specificPods == everything)
+  const peerTpls = draft[peerKey].map((p, idx) =>
+    (idx === 0 && newRuleTpl) ? newRuleTpl : inferTemplate(dir, classifyPeer(p), p));
 
   const overlay = ensureRuleModal();
   overlay.innerHTML = '';
@@ -1567,91 +1700,57 @@ function openRuleModal(dir, opts = {}) {
     item.className = 'peer-item';
     const head = document.createElement('div');
     head.className = 'peer-head';
+    const peerZone = classifyPeer(peer);
+    const group = peerZone === 'any' ? modalZone : peerZone;
+    const tpl = peerTpls[i] !== undefined ? peerTpls[i] : inferTemplate(dir, peerZone, peer);
     const typeSel = document.createElement('select');
     typeSel.className = 'peer-type';
-    for (const [val, label] of PEER_TYPE_OPTIONS) {
+    // только шаблоны группы peer'а; легаси-peer 'any' сохраняет свой вариант
+    const typeOpts = tpl === 'any' ? [['any', 'Any traffic'], ...templatesFor(dir, group)] : templatesFor(dir, group);
+    for (const [val, label] of typeOpts) {
       const opt = document.createElement('option');
       opt.value = val;
       opt.textContent = label;
       typeSel.appendChild(opt);
     }
-    typeSel.value = classifyPeer(peer);
+    typeSel.value = tpl;
     typeSel.addEventListener('change', () => {
-      draft[peerKey][i] = presetPeer(typeSel.value);
+      draft[peerKey][i] = templatePeer(dir, group, typeSel.value);
+      peerTpls[i] = typeSel.value;
+      // смена шаблона сбрасывает и порты к портам шаблона
+      portsDraft = templatePorts(typeSel.value);
+      if (!portsDraft.length) portsDraft = [{}];
       rebuildPeers();
+      rebuildPortRows();
     });
     head.appendChild(typeSel);
     const delBtn = makeButton('peer-del', '✕', () => {
       draft[peerKey].splice(i, 1);
+      peerTpls.splice(i, 1);
       rebuildPeers();
     });
     delBtn.setAttribute('aria-label', 'Remove source/destination');
     head.appendChild(delBtn);
     item.appendChild(head);
 
-    const zone = classifyPeer(peer);
-    if (zone === 'sameNs') {
-      if (!isPlainObject(peer.podSelector)) peer.podSelector = {};
-      const labelsBox = document.createElement('div');
-      labelsBox.className = 'peer-labels';
-      const exprsBox = document.createElement('div');
-      exprsBox.className = 'peer-exprs';
-      buildLabelsEditor(labelsBox, peer.podSelector.matchLabels, obj => { peer.podSelector.matchLabels = obj; });
-      buildExprsEditor(exprsBox, peer.podSelector.matchExpressions, arr => { peer.podSelector.matchExpressions = arr; });
-      item.appendChild(labelsBox);
-      item.appendChild(exprsBox);
-    } else if (zone === 'cluster') {
-      if (!isPlainObject(peer.namespaceSelector)) peer.namespaceSelector = {};
-      const nsLabels = document.createElement('div');
-      nsLabels.className = 'peer-labels';
-      const nsExprs = document.createElement('div');
-      nsExprs.className = 'peer-exprs';
-      buildLabelsEditor(nsLabels, peer.namespaceSelector.matchLabels, obj => { peer.namespaceSelector.matchLabels = obj; });
-      buildExprsEditor(nsExprs, peer.namespaceSelector.matchExpressions, arr => { peer.namespaceSelector.matchExpressions = arr; });
-      item.appendChild(nsLabels);
-      item.appendChild(nsExprs);
+    const addNote = text => {
+      const n = document.createElement('div');
+      n.className = 'peer-tpl-note';
+      n.textContent = text;
+      item.appendChild(n);
+    };
+    const makeBox = cls => {
+      const b = document.createElement('div');
+      b.className = cls;
+      item.appendChild(b);
+      return b;
+    };
 
-      const hasPod = isPlainObject(peer.podSelector)
-        && ((isPlainObject(peer.podSelector.matchLabels) && Object.keys(peer.podSelector.matchLabels).length > 0)
-          || (Array.isArray(peer.podSelector.matchExpressions) && peer.podSelector.matchExpressions.length > 0));
-      const podCheckLabel = document.createElement('label');
-      podCheckLabel.className = 'peer-pod-check-label';
-      const podCheck = document.createElement('input');
-      podCheck.type = 'checkbox';
-      podCheck.className = 'peer-pod-check';
-      podCheck.checked = hasPod;
-      podCheckLabel.appendChild(podCheck);
-      podCheckLabel.appendChild(document.createTextNode(' specific podSelector'));
-      item.appendChild(podCheckLabel);
-
-      const podLabels = document.createElement('div');
-      podLabels.className = 'peer-labels';
-      const podExprs = document.createElement('div');
-      podExprs.className = 'peer-exprs';
-      podLabels.hidden = !hasPod;
-      podExprs.hidden = !hasPod;
-      if (hasPod) {
-        buildLabelsEditor(podLabels, peer.podSelector.matchLabels, obj => { peer.podSelector.matchLabels = obj; });
-        buildExprsEditor(podExprs, peer.podSelector.matchExpressions, arr => { peer.podSelector.matchExpressions = arr; });
-      }
-      podCheck.addEventListener('change', () => {
-        if (podCheck.checked) {
-          if (!isPlainObject(peer.podSelector)) peer.podSelector = {};
-          podLabels.hidden = false;
-          podExprs.hidden = false;
-          if (!podLabels.querySelector('.label-row')) {
-            buildLabelsEditor(podLabels, peer.podSelector.matchLabels, obj => { peer.podSelector.matchLabels = obj; });
-            buildExprsEditor(podExprs, peer.podSelector.matchExpressions, arr => { peer.podSelector.matchExpressions = arr; });
-          }
-        } else {
-          delete peer.podSelector;
-          podLabels.hidden = true;
-          podExprs.hidden = true;
-        }
-      });
-      item.appendChild(podLabels);
-      item.appendChild(podExprs);
-    } else if (zone === 'ipBlock') {
+    if (tpl === 'anyEndpoint') {
+      addNote(`Any endpoint: ${ANY_ENDPOINT_CIDR}`);
+    } else if (tpl === 'everything') {
+      addNote('All pods in the cluster');
+    } else if (tpl === 'cidr') {
       if (!isPlainObject(peer.ipBlock)) peer.ipBlock = { cidr: '' };
       const ib = document.createElement('div');
       ib.className = 'peer-ipblock';
@@ -1695,31 +1794,53 @@ function openRuleModal(dir, opts = {}) {
         exceptList.appendChild(makeExceptRow(''));
       }));
       item.appendChild(ib);
+    } else if (tpl === 'anyPod' || tpl === 'specificPods') {
+      // specificPods в группе cluster: сначала namespaceSelector, затем podSelector
+      if (group === 'cluster') {
+        if (!isPlainObject(peer.namespaceSelector)) peer.namespaceSelector = {};
+        const nsLabels = makeBox('peer-labels');
+        const nsExprs = makeBox('peer-exprs');
+        buildLabelsEditor(nsLabels, peer.namespaceSelector.matchLabels, obj => { peer.namespaceSelector.matchLabels = obj; });
+        buildExprsEditor(nsExprs, peer.namespaceSelector.matchExpressions, arr => { peer.namespaceSelector.matchExpressions = arr; });
+      }
+      if (!isPlainObject(peer.podSelector)) peer.podSelector = {};
+      const labelsBox = makeBox('peer-labels');
+      const exprsBox = makeBox('peer-exprs');
+      buildLabelsEditor(labelsBox, peer.podSelector.matchLabels, obj => { peer.podSelector.matchLabels = obj; });
+      buildExprsEditor(exprsBox, peer.podSelector.matchExpressions, arr => { peer.podSelector.matchExpressions = arr; });
+    } else if (tpl === 'specificNamespace' || tpl === 'k8sDns') {
+      if (tpl === 'k8sDns') addNote(`Kubernetes DNS: ${K8S_DNS_NS}/${K8S_DNS_POD}, ports 53 (UDP/TCP)`);
+      if (!isPlainObject(peer.namespaceSelector)) peer.namespaceSelector = {};
+      const nsLabels = makeBox('peer-labels');
+      const nsExprs = makeBox('peer-exprs');
+      buildLabelsEditor(nsLabels, peer.namespaceSelector.matchLabels, obj => { peer.namespaceSelector.matchLabels = obj; });
+      buildExprsEditor(nsExprs, peer.namespaceSelector.matchExpressions, arr => { peer.namespaceSelector.matchExpressions = arr; });
+      if (tpl === 'k8sDns') {
+        if (!isPlainObject(peer.podSelector)) peer.podSelector = {};
+        const podLabels = makeBox('peer-labels');
+        const podExprs = makeBox('peer-exprs');
+        buildLabelsEditor(podLabels, peer.podSelector.matchLabels, obj => { peer.podSelector.matchLabels = obj; });
+        buildExprsEditor(podExprs, peer.podSelector.matchExpressions, arr => { peer.podSelector.matchExpressions = arr; });
+      }
     }
-    // zone === 'any': без полей
+    // tpl === 'any': легаси-peer {} — без полей
     return item;
   }
 
   rebuildPeers();
   panel.appendChild(makeButton('btn-add-peer', `Add ${dir === 'ingress' ? 'source' : 'destination'}`, () => {
-    draft[peerKey].push(presetPeer('sameNs'));
+    const firstTpl = templatesFor(dir, modalZone)[0][0];
+    draft[peerKey].push(templatePeer(dir, modalZone, firstTpl));
+    peerTpls.push(firstTpl);
     rebuildPeers();
   }));
 
-  // --- секция портов ---
+  // --- секция портов: чекбокса «All ports» нет — предлагаем пустую строку;
+  // заполненная строка = ограничение, пустые строки игнорируются ---
   const portsSection = document.createElement('div');
   portsSection.className = 'ports-section';
-  const allLabel = document.createElement('label');
-  const allCheck = document.createElement('input');
-  allCheck.type = 'checkbox';
-  allCheck.className = 'ports-all';
-  allCheck.checked = portsAll;
-  allLabel.appendChild(allCheck);
-  allLabel.appendChild(document.createTextNode(' All ports'));
-  portsSection.appendChild(allLabel);
   const rowsBox = document.createElement('div');
   rowsBox.className = 'ports-rows';
-  rowsBox.hidden = portsAll;
   portsSection.appendChild(rowsBox);
 
   function readPortRow(row) {
@@ -1806,6 +1927,7 @@ function openRuleModal(dir, opts = {}) {
 
     const del = makeButton('port-del', '✕', () => {
       portsDraft.splice(i, 1);
+      if (!portsDraft.length) portsDraft.push({}); // всегда оставляем предложенную строку
       rebuildPortRows();
     });
     del.setAttribute('aria-label', 'Remove port');
@@ -1819,15 +1941,8 @@ function openRuleModal(dir, opts = {}) {
     return row;
   }
 
-  allCheck.addEventListener('change', () => {
-    portsAll = allCheck.checked;
-    rowsBox.hidden = portsAll;
-  });
   portsSection.appendChild(makeButton('btn-add-port', 'Add port', () => {
-    portsAll = false;
-    allCheck.checked = false;
-    rowsBox.hidden = false;
-    portsDraft.push({ port: '', protocol: 'TCP' });
+    portsDraft.push({});
     rebuildPortRows();
   }));
   rebuildPortRows();
@@ -1866,16 +1981,19 @@ function openRuleModal(dir, opts = {}) {
         return {};
       });
     }
-    if (!portsAll) {
-      const ports = portsDraft
-        .map(p => { const q = { ...p }; if (q.port === '' || q.port === undefined) delete q.port; return q; })
-        .filter(p => p.port !== undefined || p.endPort !== undefined);
-      if (!ports.length) {
-        errorsBox.textContent = 'Enter a port or choose "All ports"';
+    // порты читаем из строк живьем: пустые строки игнорируем (нет ключа ports —
+    // без ограничения); строка, заполненная чем-то кроме port (endPort/protocol), — ошибка
+    const ports = [];
+    for (const row of [...rowsBox.querySelectorAll('.port-row')]) {
+      const p = readPortRow(row);
+      const hasPort = p.port !== undefined && p.port !== '';
+      if (hasPort) { ports.push(p); continue; }
+      if (p.endPort !== undefined || p.protocol) {
+        errorsBox.textContent = 'Enter a port number/name or clear the row';
         return;
       }
-      rule.ports = ports;
     }
+    if (ports.length) rule.ports = ports;
 
     const probe = deepCopy(state);
     if (!Array.isArray(probe.spec[dir])) probe.spec[dir] = [];

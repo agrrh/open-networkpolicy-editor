@@ -13,16 +13,17 @@ function setVal(el, v) {
   el.dispatchEvent(new el.ownerDocument.defaultView.Event('change', { bubbles: true }));
 }
 
-// Открывает модалку правила ingress с одним peer ipBlock и портом 8080.
+// Открывает модалку правила ingress (меню шаблонов → «From CIDR») с cidr 192.0.2.0/24.
 function openIngressRule(dom) {
   const d = dom.window.document;
   d.querySelector('.slice-card[data-dir="ingress"][data-zone="outside"] .add-rule-btn')
     .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-  const m = d.querySelector('#modal-rule');
-  // preset ipBlock: тип уже ipBlock, введём cidr
+  const tpl = [...d.querySelectorAll('.rule-template-menu .tpl-item')].find(b => b.textContent === 'From CIDR');
+  assert.ok(tpl, 'шаблон «From CIDR» в меню');
+  tpl.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
   d.querySelector('.peer-ipblock-cidr').value = '192.0.2.0/24';
   d.querySelector('.peer-ipblock-cidr').dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-  return m;
+  return d.querySelector('#modal-rule');
 }
 
 test('живой YAML: поле всегда видно и отражает state', () => {
@@ -94,10 +95,9 @@ test('правило с портами: числовые port/protocol сохр�
   const dom = loadApp();
   const d = dom.window.document;
   openIngressRule(dom);
-  const all = d.querySelector('#modal-rule .ports-all');
-  all.checked = false;
-  all.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-  click(dom, d.querySelector('#modal-rule .btn-add-port'));
+  // чекбокса «All ports» нет: предлагаем одну пустую строку и заполняем её
+  assert.equal(d.querySelector('#modal-rule .ports-all'), null, 'чекбокса All ports больше нет');
+  assert.equal(d.querySelectorAll('#modal-rule .port-row').length, 1, 'одна предложенная пустая строка');
   setVal(d.querySelector('.port-num'), '9000');
   setVal(d.querySelector('.port-proto'), 'UDP');
   click(dom, d.querySelector('#modal-rule .btn-apply'));
@@ -109,31 +109,25 @@ test('правило с портами: числовые port/protocol сохр�
   dom.window.close();
 });
 
-test('endPort без числового port блокирует применение', () => {
+test('endPort без port блокирует применение', () => {
   const dom = loadApp();
   const d = dom.window.document;
   openIngressRule(dom);
-  const all = d.querySelector('#modal-rule .ports-all');
-  all.checked = false;
-  all.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-  click(dom, d.querySelector('#modal-rule .btn-add-port'));
-  setVal(d.querySelector('.port-end'), '9000'); // port пуст
+  setVal(d.querySelector('#modal-rule .port-row .port-end'), '9000'); // port пуст, строка «заполнена»
   click(dom, d.querySelector('#modal-rule .btn-apply'));
   assert.ok(d.querySelector('#modal-rule').classList.contains('open'), 'модалка остаётся открыта');
   assert.ok(d.querySelector('#modal-rule .modal-errors').textContent.length > 0, 'ошибка показана');
   dom.window.close();
 });
 
-test('снятие «Все порты» без единого порта блокирует применение', () => {
+test('стррока порта только с protocol блокирует применение', () => {
   const dom = loadApp();
   const d = dom.window.document;
   openIngressRule(dom);
-  const all = d.querySelector('#modal-rule .ports-all');
-  all.checked = false;
-  all.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  setVal(d.querySelector('#modal-rule .port-row .port-proto'), 'TCP'); // port пуст
   click(dom, d.querySelector('#modal-rule .btn-apply'));
   assert.ok(d.querySelector('#modal-rule').classList.contains('open'));
-  assert.match(d.querySelector('#modal-rule .modal-errors').textContent, /All ports|port/i);
+  assert.ok(d.querySelector('#modal-rule .modal-errors').textContent.length > 0, 'ошибка показана');
   dom.window.close();
 });
 
@@ -141,6 +135,9 @@ test('живой YAML: модалка правила по-прежнему ра�
   const dom = loadApp();
   const d = dom.window.document;
   click(dom, d.querySelector('.slice-card[data-dir="egress"][data-zone="cluster"] .add-rule-btn'));
+  assert.ok(d.querySelector('.rule-template-menu'), 'клик по «+ Add rule» открыл меню шаблонов');
+  const tpl = d.querySelector('.rule-template-menu .tpl-item');
+  click(dom, tpl);
   assert.ok(d.querySelector('#modal-rule').classList.contains('open'));
   click(dom, d.querySelector('#modal-rule .btn-cancel'));
   assert.ok(!d.querySelector('#modal-rule').classList.contains('open'));
