@@ -40,7 +40,7 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .pod-sep { color: #8d8d8d; flex: 0 0 auto; }
 .pod-apirow { color: #8d8d8d; }
 .pod-apirow .pod-key, .pod-apirow .pod-value { color: inherit; }
-.pod-edit-btn { margin-left: auto; flex: 0 0 auto; border: none; background: transparent; cursor: pointer; color: #525252; padding: 2px 4px; border-radius: 4px; display: flex; align-items: center; }
+.pod-edit-btn { margin-left: auto; flex: 0 0 auto; border: none; background: transparent; cursor: pointer; color: #525252; padding: 2px 4px; border-radius: 4px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-family: inherit; }
 .pod-edit-btn:hover { color: #0f62fe; background: #edf5ff; }
 /* разделитель «Pod selector»: полная ширина карточки (negative margin в padding),
    позиционирующий контейнер замков — они на одном уровне с подписью */
@@ -850,7 +850,7 @@ function buildLockButton(dir) {
   return btn;
 }
 
-// карандаш «Edit» на строке name: открывает модалку правки политики
+// карандаш + надпись «Edit»: открывает модалку правки политики
 function buildEditButton() {
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -868,11 +868,14 @@ function buildEditButton() {
   p.setAttribute('fill', 'currentColor');
   svg.appendChild(p);
   btn.appendChild(svg);
+  const label = document.createElement('span');
+  label.textContent = 'Edit';
+  btn.appendChild(label);
   btn.addEventListener('click', () => openEditModal());
   return btn;
 }
 
-// целевой блок: серая apiVersion, строка «namespace / name» с карандашом Edit,
+// целевой блок: серая apiVersion + кнопка Edit справа, строка «namespace / name»,
 // разделитель «Pod selector» (замки policy — на одном уровне с ним) и блоки-лейблы
 function buildPodCard() {
   const card = document.createElement('div');
@@ -882,7 +885,7 @@ function buildPodCard() {
   const podMeta = document.createElement('div');
   podMeta.className = 'pod-meta';
 
-  // строка apiVersion: только значение, серым
+  // строка apiVersion: только значение, серым; справа кнопка Edit (карандаш + текст)
   const apiRow = document.createElement('div');
   apiRow.className = 'pod-meta-row pod-apirow';
   const api = document.createElement('span');
@@ -890,9 +893,10 @@ function buildPodCard() {
   api.id = 'pod-apiversion';
   api.textContent = state.apiVersion || API_VERSION;
   apiRow.appendChild(api);
+  apiRow.appendChild(buildEditButton());
   podMeta.appendChild(apiRow);
 
-  // строка «namespace / name» (без namespace — только имя) + карандаш Edit
+  // строка «namespace / name» (без namespace — только имя)
   const nameRow = document.createElement('div');
   nameRow.className = 'pod-meta-row';
   const hasNs = typeof meta.namespace === 'string' && meta.namespace;
@@ -912,7 +916,6 @@ function buildPodCard() {
   name.id = 'pod-name';
   name.textContent = typeof meta.name === 'string' && meta.name ? meta.name : '(no name)';
   nameRow.appendChild(name);
-  nameRow.appendChild(buildEditButton());
   podMeta.appendChild(nameRow);
 
   card.appendChild(podMeta);

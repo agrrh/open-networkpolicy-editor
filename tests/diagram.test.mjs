@@ -262,15 +262,18 @@ test('целевой блок: apiVersion сверху серым, строка 
   assert.equal(d.querySelector('#pod-apiversion').textContent, 'networking.k8s.io/v1');
   const css = d.querySelector('style').textContent;
   assert.match(css, /\.pod-apirow\s*\{[^}]*color:\s*#8d8d8d/, 'строка apiVersion серая #8d8d8d');
-  // вторая строка: значения через слэш + карандаш Edit
+  // вторая строка: значения через слэш
   const nameRow = rows[1];
   assert.equal(nameRow.textContent.replace(/\s+/g, ' ').trim(), 'your-namespace / untitled-policy');
   assert.equal(d.querySelector('#pod-ns').textContent, 'your-namespace');
   assert.equal(d.querySelector('#pod-name').textContent, 'untitled-policy');
+  // кнопка Edit — в первой строке (на уровне apiVersion): карандаш + явный текст «Edit»
   const edit = d.querySelector('#pod-edit');
-  assert.ok(edit, 'карандаш Edit существует');
+  assert.ok(edit, 'кнопка Edit существует');
   assert.equal(edit.getAttribute('aria-label'), 'Edit');
-  assert.ok(nameRow.contains(edit), 'карандаш на строке namespace/name');
+  assert.ok(rows[0].contains(edit), 'кнопка Edit — в строке apiVersion');
+  assert.match(edit.textContent.trim(), /^Edit$/, 'явный текст «Edit» рядом с карандашом');
+  assert.ok(!nameRow.contains(edit), 'на строке namespace/name кнопки Edit нет');
   // ключей «name:/namespace:/apiVersion:» больше нигде нет
   assert.doesNotMatch(meta.textContent, /name:|namespace:|apiVersion:/, 'ключи убраны');
   // без namespace показывается только имя
