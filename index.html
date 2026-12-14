@@ -4,24 +4,110 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Open NetworkPolicy Editor</title>
+<!-- Тема до первой отрисовки: явный выбор > системное предпочтение
+     (иначе в тёмной теме системы при загрузке мигает светлый фон) -->
+<script>
+(function () {
+  var theme = 'light';
+  try {
+    var saved = localStorage.getItem('npe-theme');
+    if (saved === 'dark' || saved === 'light') theme = saved;
+    else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'dark';
+  } catch (e) { /* localStorage/matchMedia недоступны — светлая тема по умолчанию */ }
+  document.documentElement.setAttribute('data-theme', theme);
+})();
+</script>
 <style>
+/* Палитра: светлая тема (:root) + тёмная ([data-theme="dark"], ставится скриптом
+   до первой отрисовки и переключателем в шапке). Все цвета — через переменные,
+   тёмная тема переопределяет их в одном месте */
+:root {
+  color-scheme: light;
+  --bg: #f4f4f4;
+  --surface: #fff;
+  --inset: #f4f4f4;
+  --pill: #e0e0e0;
+  --border: #e0e0e0;
+  --border-2: #c6c6c6;
+  --text: #161616;
+  --text-2: #525252;
+  --text-3: #8d8d8d;
+  --accent: #0f62fe;
+  --accent-text: #0f62fe;
+  --accent-soft: #edf5ff;
+  --ok: #0f9960;
+  --err: #da1e28;
+  --err-bg: #fff1f1;
+  --shadow-1: 0 1px 3px rgba(0,0,0,.12);
+  --shadow-2: 0 2px 8px rgba(0,0,0,.18);
+  --shadow-3: 0 8px 24px rgba(0,0,0,.25);
+  --overlay: rgba(22,22,22,.45);
+  --selection: rgba(15,98,254,.3);
+  --chip-btn-hover: rgba(22,22,22,.08);
+  --ring: rgba(22,22,22,.15);
+  --gh: #24292f;
+  --gh-hover: #0969da;
+  --toast-bg: #161616;
+  --toast-fg: #fff;
+  --tok-key: #0f62fe;
+  --tok-str: #0e6027;
+  --tok-num: #8a3800;
+  --tok-kw: #8a3ffc;
+  --tok-com: #8a8a8a;
+  --tok-punc: #525252;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161616;
+  --surface: #262626;
+  --inset: #333;
+  --pill: #525252;
+  --border: #393939;
+  --border-2: #525252;
+  --text: #f4f4f4;
+  --text-2: #c6c6c6;
+  --text-3: #a8a8a8;
+  --accent: #0f62fe;
+  --accent-text: #78a9ff;
+  --accent-soft: rgba(69,137,255,.16);
+  --ok: #24a148;
+  --err: #fa4d56;
+  --err-bg: rgba(250,77,86,.14);
+  --shadow-1: 0 1px 3px rgba(0,0,0,.5);
+  --shadow-2: 0 2px 8px rgba(0,0,0,.55);
+  --shadow-3: 0 8px 24px rgba(0,0,0,.65);
+  --overlay: rgba(0,0,0,.6);
+  --selection: rgba(120,169,255,.35);
+  --chip-btn-hover: rgba(244,244,244,.12);
+  --ring: rgba(244,244,244,.3);
+  --gh: #f4f4f4;
+  --gh-hover: #58a6ff;
+  --toast-bg: #f4f4f4;
+  --toast-fg: #161616;
+  --tok-key: #78a9ff;
+  --tok-str: #42be65;
+  --tok-num: #ff832b;
+  --tok-kw: #be95ff;
+  --tok-com: #6f6f6f;
+  --tok-punc: #a8a8a8;
+}
 /* Структурная раскладка (финальная косметика — Task 9) */
-body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: #f4f4f4; color: #161616; }
+body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: var(--bg); color: var(--text); }
 #app { display: flex; flex-direction: column; height: 100vh; }
 #viz { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; }
-#panel-resizer { flex: 0 0 6px; cursor: row-resize; background: #e0e0e0; position: relative; }
-#panel-resizer:hover, #panel-resizer.active { background: #0f62fe; }
-#panel-resizer::after { content: ''; position: absolute; left: 50%; top: 50%; width: 32px; height: 2px; margin: -1px 0 0 -16px; background: #8a8a8a; }
+#panel-resizer { flex: 0 0 6px; cursor: row-resize; background: var(--border); position: relative; }
+#panel-resizer:hover, #panel-resizer.active { background: var(--accent); }
+#panel-resizer::after { content: ''; position: absolute; left: 50%; top: 50%; width: 32px; height: 2px; margin: -1px 0 0 -16px; background: var(--text-3); }
 #panel-resizer:hover::after, #panel-resizer.active::after { background: #fff; }
-#yaml-panel { flex: 0 0 40%; min-height: 0; display: flex; flex-direction: column; background: #fff; border-top: 1px solid #e0e0e0; padding: 8px 16px 12px; box-sizing: border-box; }
+#yaml-panel { flex: 0 0 40%; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border-top: 1px solid var(--border); padding: 8px 16px 12px; box-sizing: border-box; }
 /* всё содержимое панели ограничено шириной схемы (1400px) и центрируется;
    сама панель занимает 100% ширины */
 #yaml-panel > * { width: 100%; max-width: 1400px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
 .yaml-panel-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
-.yaml-panel-title { font-size: 12px; font-weight: 700; color: #525252; text-transform: uppercase; letter-spacing: .04em; }
+.yaml-panel-title { font-size: 12px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
 .yaml-panel-actions { display: flex; gap: 8px; margin-left: auto; }
-.yaml-panel-actions button { border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-family: inherit; font-size: 13px; }
-.yaml-panel-actions .btn-copy { background: #0f62fe; color: #fff; }
+.yaml-panel-actions button { border: 1px solid var(--accent-text); color: var(--accent-text); background: transparent; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-family: inherit; font-size: 13px; }
+.yaml-panel-actions .btn-copy { background: var(--accent); color: #fff; }
 #diagram { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 48px; min-width: 1100px; max-width: 1400px; margin-left: auto; margin-right: auto; width: 100%; flex: 1 0 auto; padding: 0 32px; box-sizing: border-box; }
 #arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .col { display: flex; flex-direction: column; }
@@ -31,47 +117,47 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 /* распределение элементов в пределах 80% высоты колонки (auto-отступы центрируют полосу);
    если контенту не хватает 80% — оболочка растёт и блоки занимают 100% и более */
 .col-inner { display: flex; flex-direction: column; gap: 12px; justify-content: space-between; min-height: 80%; width: 100%; max-width: 380px; box-sizing: border-box; margin-top: auto; margin-bottom: auto; }
-.slice-card { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); width: 100%; max-width: 380px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
+.slice-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px; box-shadow: var(--shadow-1); width: 100%; max-width: 380px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
 .slice-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: relative; }
 /* меню шаблонов правила под «+ Add rule» */
-.rule-template-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; background: #fff; border: 1px solid #e0e0e0; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.18); min-width: 230px; padding: 4px; display: flex; flex-direction: column; }
-.tpl-item { border: none; background: transparent; text-align: left; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 13px; color: #161616; white-space: nowrap; }
-.tpl-item:hover { background: #edf5ff; color: #0f62fe; }
-.peer-tpl-note { font-size: 12px; color: #525252; padding: 6px 0 2px; }
+.rule-template-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--shadow-2); min-width: 230px; padding: 4px; display: flex; flex-direction: column; }
+.tpl-item { border: none; background: transparent; text-align: left; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 13px; color: var(--text); white-space: nowrap; }
+.tpl-item:hover { background: var(--accent-soft); color: var(--accent-text); }
+.peer-tpl-note { font-size: 12px; color: var(--text-2); padding: 6px 0 2px; }
 .slice-card-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
 /* ширина как у карточек зон (.slice-card: width 100%, max-width 380px) — фиксированные 380px */
-#pod-card { background: #fff; border: 2px solid #0f62fe; border-radius: 8px; padding: 16px; width: 380px; box-sizing: border-box; align-self: center; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.12); position: relative; }
+#pod-card { background: var(--surface); border: 2px solid var(--accent); border-radius: 8px; padding: 16px; width: 380px; box-sizing: border-box; align-self: center; text-align: center; box-shadow: var(--shadow-1); position: relative; }
 /* целевой блок: строки «ключ: значение» + блоки-лейблы podSelector */
 #pod-name { font-weight: 700; }
 .pod-meta { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; text-align: left; }
 .pod-meta-row { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
-.pod-value { color: #161616; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pod-sep { color: #8d8d8d; flex: 0 0 auto; }
-.pod-apirow { color: #8d8d8d; }
+.pod-value { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-sep { color: var(--text-3); flex: 0 0 auto; }
+.pod-apirow { color: var(--text-3); }
 .pod-apirow .pod-key, .pod-apirow .pod-value { color: inherit; }
-.pod-edit-btn { margin-left: auto; flex: 0 0 auto; border: none; background: transparent; cursor: pointer; color: #525252; padding: 2px 4px; border-radius: 4px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-family: inherit; }
-.pod-edit-btn:hover { color: #0f62fe; background: #edf5ff; }
+.pod-edit-btn { margin-left: auto; flex: 0 0 auto; border: none; background: transparent; cursor: pointer; color: var(--text-2); padding: 2px 4px; border-radius: 4px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-family: inherit; }
+.pod-edit-btn:hover { color: var(--accent-text); background: var(--accent-soft); }
 /* разделитель «Pod selector»: полная ширина карточки (negative margin в padding),
    позиционирующий контейнер замков — они на одном уровне с подписью */
 .pod-divider-row { position: relative; display: flex; align-items: center; margin: 4px -16px; padding: 0 16px; }
-.pod-selector-divider { display: flex; align-items: center; gap: 8px; flex: 1; color: #8d8d8d; font-size: 11px; letter-spacing: .04em; white-space: nowrap; }
-.pod-selector-divider::before, .pod-selector-divider::after { content: ''; flex: 1; height: 1px; background: #e0e0e0; }
+.pod-selector-divider { display: flex; align-items: center; gap: 8px; flex: 1; color: var(--text-3); font-size: 11px; letter-spacing: .04em; white-space: nowrap; }
+.pod-selector-divider::before, .pod-selector-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 /* блоки podSelector: инлайн-строка с переносом, выровнена по левому краю */
 .pod-labels { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
 .chip-list { display: flex; flex-direction: column; gap: 4px; }
 /* чипы реальных правил: серый фон как у дефолтных таргетов; обводка зелёная
    (чипы разрешающие — цвет «allowed» как у замка/стрелок); текст того же
    размера; порты — отдельный лейбл-пилл */
-.chip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: #f4f4f4; border: 1px solid #0f9960; color: #161616; border-radius: 4px; padding: 4px 8px; font-size: 13px; }
+.chip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--inset); border: 1px solid var(--ok); color: var(--text); border-radius: 4px; padding: 4px 8px; font-size: 13px; }
 /* пиллы признаков и портов — один стиль */
-.chip-sign, .chip-ports { background: #e0e0e0; border-radius: 3px; padding: 1px 6px; white-space: nowrap; font-size: 13px; }
+.chip-sign, .chip-ports { background: var(--pill); border-radius: 3px; padding: 1px 6px; white-space: nowrap; font-size: 13px; }
 .chip-edit { margin-left: auto; }
 .chip button { border: none; background: transparent; cursor: pointer; color: inherit; opacity: .55; border-radius: 3px; }
-.chip button:hover { opacity: 1; background: rgba(22,22,22,.08); }
+.chip button:hover { opacity: 1; background: var(--chip-btn-hover); }
 .default-targets { display: flex; flex-direction: column; gap: 4px; }
-.default-target { background: #f4f4f4; border: 1px dashed #c6c6c6; color: #525252; border-radius: 4px; padding: 4px 8px; font-size: 13px; }
-.add-rule-btn { flex: 0 0 auto; white-space: nowrap; border: 1px solid #0f62fe; color: #0f62fe; background: transparent; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-family: inherit; }
-.add-rule-btn:hover { background: #edf5ff; }
+.default-target { background: var(--inset); border: 1px dashed var(--border-2); color: var(--text-2); border-radius: 4px; padding: 4px 8px; font-size: 13px; }
+.add-rule-btn { flex: 0 0 auto; white-space: nowrap; border: 1px solid var(--accent-text); color: var(--accent-text); background: transparent; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-family: inherit; }
+.add-rule-btn:hover { background: var(--accent-soft); }
 /* замки политики по умолчанию: вход (ingress) и выход (egress) целевого блока.
    Центр замка лежит на границе pod-блока (left/right: -16px при ширине 30px —
    центр на середине 2px-бордера); обводки нет — круг заливается цветом
@@ -79,80 +165,92 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, 'Helvetica Neu
 .lock-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; border: none; z-index: 2; }
 .lock-btn[data-dir="ingress"] { left: -16px; }
 .lock-btn[data-dir="egress"] { right: -16px; }
-.lock-btn.lock-open { background: #0f9960; color: #fff; }
-.lock-btn.lock-closed { background: #da1e28; color: #fff; }
-.lock-btn:hover { box-shadow: 0 0 0 3px rgba(22, 22, 22, .15); }
+.lock-btn.lock-open { background: var(--ok); color: #fff; }
+.lock-btn.lock-closed { background: var(--err); color: #fff; }
+.lock-btn:hover { box-shadow: 0 0 0 3px var(--ring); }
 /* Модалки */
-.modal-overlay { display: none; position: fixed; inset: 0; background: rgba(22,22,22,.45); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
+.modal-overlay { display: none; position: fixed; inset: 0; background: var(--overlay); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
 .modal-overlay.open { display: flex; }
-.panel { background: #fff; border-radius: 8px; padding: 20px; width: 100%; max-width: 640px; max-height: 88vh; overflow: auto; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.panel { background: var(--surface); border-radius: 8px; padding: 20px; width: 100%; max-width: 640px; max-height: 88vh; overflow: auto; box-shadow: var(--shadow-3); }
 .modal-title { font-size: 18px; font-weight: 700; margin-bottom: 12px; }
-.modal-errors { color: #da1e28; font-size: 13px; margin-bottom: 8px; white-space: pre-wrap; }
+.modal-errors { color: var(--err); font-size: 13px; margin-bottom: 8px; white-space: pre-wrap; }
 .modal-errors:empty { margin: 0; }
 .panel h4 { margin: 16px 0 8px; font-size: 14px; }
 .modal-footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
 .modal-footer button { border-radius: 4px; padding: 8px 14px; cursor: pointer; border: 1px solid transparent; font-family: inherit; }
-.btn-apply { background: #0f62fe; color: #fff; }
-.btn-cancel { background: transparent; border-color: #0f62fe !important; color: #0f62fe; }
-.btn-del-rule { background: transparent; border-color: #da1e28 !important; color: #da1e28; margin-right: auto; }
-.btn-add-peer, .btn-add-expr, .btn-add-except { background: transparent; border: 1px dashed #0f62fe; color: #0f62fe; border-radius: 4px; padding: 4px 10px; cursor: pointer; margin-top: 8px; }
-.peer-item { border: 1px solid #e0e0e0; border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+.btn-apply { background: var(--accent); color: #fff; }
+.btn-cancel { background: transparent; border-color: var(--accent-text) !important; color: var(--accent-text); }
+.btn-del-rule { background: transparent; border-color: var(--err) !important; color: var(--err); margin-right: auto; }
+.btn-add-peer, .btn-add-expr, .btn-add-except { background: transparent; border: 1px dashed var(--accent-text); color: var(--accent-text); border-radius: 4px; padding: 4px 10px; cursor: pointer; margin-top: 8px; }
+.peer-item { border: 1px solid var(--border); border-radius: 6px; padding: 10px; margin-bottom: 8px; }
 .peer-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .peer-head select { flex: 1; }
-.peer-del, .label-del, .expr-del, .except-del { border: none; background: transparent; color: #da1e28; cursor: pointer; }
+.peer-del, .label-del, .expr-del, .except-del { border: none; background: transparent; color: var(--err); cursor: pointer; }
 .label-row, .expr-row, .peer-except-row { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
 .label-row input, .expr-row input, .peer-except-row input { flex: 1; min-width: 0; }
 .peer-labels, .peer-exprs { margin: 6px 0; }
 /* модалка Edit политики: поля имени/неймспейса и заголовок секции селектора */
 .edit-meta-field { margin-bottom: 10px; }
-.edit-meta-caption { font-size: 12px; color: #525252; margin-bottom: 4px; }
-.edit-meta-input { width: 100%; box-sizing: border-box; border: 1px solid #8d8d8d; border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 13px; }
+.edit-meta-caption { font-size: 12px; color: var(--text-2); margin-bottom: 4px; }
+.edit-meta-input { width: 100%; box-sizing: border-box; border: 1px solid var(--text-3); border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 13px; }
 .modal-section-title { font-size: 13px; font-weight: 700; margin: 12px 0 4px; }
 .ports-section { margin-top: 16px; }
 /* порты — одно текстовое поле: «80/tcp, 443/tcp, 27015/udp, metrics» */
 .ports-section .ports-text { width: 100%; box-sizing: border-box; }
 /* подзаголовки «Namespace»/«Pods» у шаблонов с двумя селекторами */
-.peer-subhead { font-size: 12px; font-weight: 600; color: #525252; margin: 10px 0 2px; }
+.peer-subhead { font-size: 12px; font-weight: 600; color: var(--text-2); margin: 10px 0 2px; }
 .peer-ipblock { display: flex; flex-direction: column; gap: 4px; }
-#url-error { background: #fff1f1; color: #da1e28; padding: 10px 16px; }
+#url-error { background: var(--err-bg); color: var(--err); padding: 10px 16px; }
 #url-error[hidden] { display: none; }
 /* Шапка */
-#app-header { flex: 0 0 auto; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #e0e0e0; padding: 12px 16px; margin: -16px -16px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+#app-header { flex: 0 0 auto; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 16px; margin: -16px -16px 16px; box-shadow: var(--shadow-1); }
 .app-title { margin: 0; font-size: 20px; }
+/* переключатель темы: иконка показывает режим, в который переключит клик
+   (в светлой — луна, в тёмной — солнце); правая группа прижата вправо
+   через margin-left: auto на первом её элементе */
+.app-theme-btn { margin-left: auto; display: flex; align-items: center; justify-content: center; border: none; background: transparent; cursor: pointer; color: var(--text-2); padding: 4px; border-radius: 4px; }
+.app-theme-btn:hover { color: var(--accent-text); background: var(--accent-soft); }
+.app-theme-btn svg { fill: currentColor; }
+:root[data-theme="light"] .app-theme-btn .icon-sun { display: none; }
+:root[data-theme="dark"] .app-theme-btn .icon-moon { display: none; }
 /* ссылка на GitHub справа в шапке: иконка-mark + подпись репозитория */
-.app-github { margin-left: auto; display: flex; align-items: center; gap: 6px; color: #24292f; font-size: 13px; font-weight: 700; text-decoration: none; }
-.app-github:hover { color: #0969da; }
+.app-github { display: flex; align-items: center; gap: 6px; color: var(--gh); font-size: 13px; font-weight: 700; text-decoration: none; }
+.app-github:hover { color: var(--gh-hover); }
 .app-github svg { fill: currentColor; }
 /* YAML-редактор: textarea-оверлей поверх подсвеченного pre + gutter с номерами строк */
-#yaml-editor { flex: 1; min-height: 0; display: flex; border: 1px solid #8d8d8d; border-radius: 4px; background: #fff; overflow: hidden; }
-#yaml-gutter { flex: 0 0 auto; overflow: hidden; background: #f4f4f4; border-right: 1px solid #e0e0e0; user-select: none; }
-#yaml-gutter-inner { padding: 8px 6px 8px 8px; text-align: right; color: #8a8a8a; white-space: pre; min-width: 26px; box-sizing: border-box; will-change: transform; }
+#yaml-editor { flex: 1; min-height: 0; display: flex; border: 1px solid var(--text-3); border-radius: 4px; background: var(--surface); overflow: hidden; }
+#yaml-gutter { flex: 0 0 auto; overflow: hidden; background: var(--inset); border-right: 1px solid var(--border); user-select: none; }
+#yaml-gutter-inner { padding: 8px 6px 8px 8px; text-align: right; color: var(--text-3); white-space: pre; min-width: 26px; box-sizing: border-box; will-change: transform; }
 #yaml-code { position: relative; flex: 1 1 auto; min-width: 0; }
 #yaml-gutter-inner, #yaml-highlight, #yaml-text { font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; tab-size: 2; }
-#yaml-highlight { position: absolute; inset: 0; margin: 0; padding: 8px; overflow: hidden; pointer-events: none; color: #161616; white-space: pre; word-break: normal; overflow-wrap: normal; }
+#yaml-highlight { position: absolute; inset: 0; margin: 0; padding: 8px; overflow: hidden; pointer-events: none; color: var(--text); white-space: pre; word-break: normal; overflow-wrap: normal; }
 #yaml-highlight code { font: inherit; white-space: inherit; }
-#yaml-text { position: absolute; inset: 0; margin: 0; padding: 8px; border: 0; overflow: auto; background: transparent; color: transparent; caret-color: #161616; resize: none; outline: none; white-space: pre; word-break: normal; overflow-wrap: normal; z-index: 1; }
-#yaml-text::selection { background: rgba(15, 98, 254, .3); }
-/* Тема Prism для YAML (светлая, Carbon-подобная) */
-#yaml-highlight .token.key, #yaml-highlight .token.atrule { color: #0f62fe; font-weight: 600; }
-#yaml-highlight .token.string { color: #0e6027; }
-#yaml-highlight .token.number { color: #8a3800; }
-#yaml-highlight .token.boolean, #yaml-highlight .token.null, #yaml-highlight .token.important { color: #8a3ffc; }
-#yaml-highlight .token.comment { color: #8a8a8a; font-style: italic; }
-#yaml-highlight .token.punctuation { color: #525252; }
-#yaml-highlight .token.tag { color: #0f62fe; }
-.yaml-error { color: #da1e28; font-size: 13px; margin-top: 6px; white-space: pre-wrap; }
+#yaml-text { position: absolute; inset: 0; margin: 0; padding: 8px; border: 0; overflow: auto; background: transparent; color: transparent; caret-color: var(--text); resize: none; outline: none; white-space: pre; word-break: normal; overflow-wrap: normal; z-index: 1; }
+#yaml-text::selection { background: var(--selection); }
+/* Тема Prism для YAML: палитра через переменные — тёмная тема переопределяет её
+   в :root[data-theme="dark"] (Carbon-подобные токены для обеих тем) */
+#yaml-highlight .token.key, #yaml-highlight .token.atrule { color: var(--tok-key); font-weight: 600; }
+#yaml-highlight .token.string { color: var(--tok-str); }
+#yaml-highlight .token.number { color: var(--tok-num); }
+#yaml-highlight .token.boolean, #yaml-highlight .token.null, #yaml-highlight .token.important { color: var(--tok-kw); }
+#yaml-highlight .token.comment { color: var(--tok-com); font-style: italic; }
+#yaml-highlight .token.punctuation { color: var(--tok-punc); }
+#yaml-highlight .token.tag { color: var(--tok-key); }
+.yaml-error { color: var(--err); font-size: 13px; margin-top: 6px; white-space: pre-wrap; }
 .yaml-error:empty { margin: 0; }
-.yaml-errors { color: #da1e28; font-size: 12px; margin-top: 6px; max-height: 84px; overflow: auto; }
+.yaml-errors { color: var(--err); font-size: 12px; margin-top: 6px; max-height: 84px; overflow: auto; }
 .yaml-errors[hidden] { display: none; }
 .yaml-validation-item { margin-top: 2px; }
-#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: #161616; color: #fff; padding: 10px 18px; border-radius: 4px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 200; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: var(--toast-bg); color: var(--toast-fg); padding: 10px 18px; border-radius: 4px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 200; }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 /* Стрелки */
-path.arrow-ok { stroke: #0f9960; stroke-width: 1.5; fill: none; }
-path.arrow-deny { stroke: #da1e28; stroke-width: 1.5; fill: none; stroke-dasharray: 6 4; }
+path.arrow-ok { stroke: var(--ok); stroke-width: 1.5; fill: none; }
+path.arrow-deny { stroke: var(--err); stroke-width: 1.5; fill: none; stroke-dasharray: 6 4; }
+/* наконечники маркеров: цвет из переменных темы (не в атрибутах JS) */
+#arrows .arrow-head-ok { fill: var(--ok); }
+#arrows .arrow-head-deny { fill: var(--err); }
 /* Фокус */
-:focus-visible { outline: 2px solid #0f62fe; outline-offset: 1px; }
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 </style>
 </head>
 <body>
@@ -1073,7 +1171,7 @@ function drawArrows() {
     svg = document.createElementNS(SVG_NS, 'svg');
     svg.id = 'arrows';
     const defs = document.createElementNS(SVG_NS, 'defs');
-    for (const [mid, fill] of [['arrow-head', '#0f9960'], ['arrow-head-deny', '#da1e28']]) {
+    for (const [mid, cls] of [['arrow-head', 'arrow-head-ok'], ['arrow-head-deny', 'arrow-head-deny']]) {
       const marker = document.createElementNS(SVG_NS, 'marker');
       marker.setAttribute('id', mid);
       marker.setAttribute('viewBox', '0 0 10 10');
@@ -1084,7 +1182,7 @@ function drawArrows() {
       marker.setAttribute('orient', 'auto-start-reverse');
       const mp = document.createElementNS(SVG_NS, 'path');
       mp.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z');
-      mp.setAttribute('fill', fill);
+      mp.setAttribute('class', cls); // цвет — из CSS-переменных темы, не хардкодим
       marker.appendChild(mp);
       defs.appendChild(marker);
     }
@@ -2053,6 +2151,48 @@ function openRuleModal(dir, opts = {}) {
   overlay.classList.add('open');
 }
 
+// ===== тема (light/dark): явный выбор пользователя важнее системного =====
+const THEME_KEY = 'npe-theme';
+
+function savedTheme() {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    return v === 'dark' || v === 'light' ? v : null;
+  } catch (e) { return null; }
+}
+
+function systemPrefersDark() {
+  return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  const btn = document.getElementById('app-theme');
+  if (btn) {
+    // подпись кнопки = действие: в светлой теме ведёт в тёмную и наоборот
+    const label = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+  }
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* storage недоступен — тема не сохранится */ }
+  applyTheme(next);
+}
+
+function initTheme() {
+  applyTheme(savedTheme() || (systemPrefersDark() ? 'dark' : 'light'));
+  // пока пользователь не сделал явный выбор — следуем за системной темой live
+  if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').addEventListener) {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (!savedTheme()) applyTheme(systemPrefersDark() ? 'dark' : 'light');
+    });
+  }
+}
+
 // ===== шапка =====
 function buildHeader() {
   const viz = document.getElementById('viz');
@@ -2072,7 +2212,23 @@ function buildHeader() {
   title.textContent = 'Open NetworkPolicy Editor';
   header.appendChild(title);
 
-  // ссылка на GitHub справа (иконка-mark); прижата вправо через margin-left: auto
+  // переключатель темы: иконка показывает режим, в который переключит клик
+  // (в светлой теме — луна, в тёмной — солнце; переключение — через CSS-класс на <html>)
+  const themeBtn = document.createElement('button');
+  themeBtn.id = 'app-theme';
+  themeBtn.className = 'app-theme-btn';
+  themeBtn.type = 'button';
+  themeBtn.innerHTML =
+    '<svg class="icon-sun" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false">'
+    + '<path d="M8 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6m0 1a4 4 0 1 0 0-8 4 4 0 0 0 0 8M8 0a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 0m0 13a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 13m8-5a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2a.5.5 0 0 1 .5.5M3 8a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2A.5.5 0 0 1 3 8m10.657-5.657a.5.5 0 0 1 0 .707l-1.414 1.415a.5.5 0 1 1-.707-.708l1.414-1.414a.5.5 0 0 1 .707 0m-9.193 9.193a.5.5 0 0 1 0 .707L3.05 13.657a.5.5 0 1 1-.707-.707l1.414-1.414a.5.5 0 0 1 .707 0m9.193 2.121a.5.5 0 0 1-.707 0l-1.414-1.414a.5.5 0 1 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .707M4.464 4.465a.5.5 0 0 1-.707 0L2.343 3.05a.5.5 0 1 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .708"/>'
+    + '</svg>'
+    + '<svg class="icon-moon" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false">'
+    + '<path d="M6 .278a.77.77 0 0 1 .08.858 7.2 7.2 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277q.792-.001 1.533-.16a.79.79 0 0 1 .81.316.73.73 0 0 1-.031.893A8.35 8.35 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.75.75 0 0 1 6 .278"/>'
+    + '</svg>';
+  themeBtn.addEventListener('click', toggleTheme);
+  header.appendChild(themeBtn);
+
+  // ссылка на GitHub справа; правая группа прижата вправо через margin-left: auto на кнопке темы
   const gh = document.createElement('a');
   gh.className = 'app-github';
   gh.href = 'https://github.com/agrrh/open-networkpolicy-editor';
@@ -2262,6 +2418,7 @@ function downloadPolicy() {
     state = createSamplePolicy();
   }
   buildHeader();
+  initTheme();
   buildYamlActions();
   render();
   bindYamlPanel();

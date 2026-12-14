@@ -46,11 +46,25 @@ test('в шапке справа ссылка на GitHub: иконка-mark, п
   assert.equal(link.getAttribute('aria-label'), null, 'без aria-label — доступное имя из видимого текста');
   assert.equal(link.textContent.trim(), 'agrrh/open-networkpolicy-editor', 'подпись = имя репозитория');
   assert.ok(link.querySelector('svg path'), 'иконка GitHub — inline SVG (без внешних зависимостей)');
-  // справа: margin-left: auto в CSS ссылки шапки
   const css = d.querySelector('style').textContent;
   const ghCss = css.match(/\.app-github\s*\{[^}]*\}/)[0];
-  assert.match(ghCss, /margin-left:\s*auto/, 'ссылка прижата вправо (margin-left: auto)');
   assert.match(ghCss, /font-weight:\s*(700|bold)/, 'подпись выделена жирным');
+  dom.window.close();
+});
+
+test('в шапке переключатель темы стоит перед ссылкой GitHub и прижат вправо', () => {
+  const { dom, d } = setup();
+  const btn = d.querySelector('#app-header #app-theme');
+  const gh = d.querySelector('#app-header .app-github');
+  assert.ok(btn, 'переключатель темы в шапке');
+  assert.equal(btn.tagName, 'BUTTON');
+  assert.ok(btn.querySelector('svg.icon-sun') && btn.querySelector('svg.icon-moon'), 'иконки солнца и луны');
+  assert.ok(btn.compareDocumentPosition(gh) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
+    'переключатель стоит перед ссылкой GitHub');
+  // правая группа (тема + GitHub) прижата вправо через margin-left: auto на первом элементе
+  const css = d.querySelector('style').textContent;
+  const btnCss = css.match(/\.app-theme-btn\s*\{[^}]*\}/)[0];
+  assert.match(btnCss, /margin-left:\s*auto/, 'переключатель прижат вправо');
   dom.window.close();
 });
 
@@ -121,6 +135,7 @@ test('шапка строится один раз при bootstrap', () => {
   const { dom, d } = setup();
   assert.equal(d.querySelectorAll('.app-title').length, 1, 'ровно один заголовок');
   assert.equal(d.querySelectorAll('#app-header').length, 1, 'ровно одна шапка');
+  assert.equal(d.querySelectorAll('#app-theme').length, 1, 'ровно один переключатель темы');
   assert.equal(d.querySelectorAll('#yaml-actions button').length, 3, 'ровно три кнопки в YAML-секции');
   dom.window.close();
 });

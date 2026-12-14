@@ -73,13 +73,17 @@ test('стрелки есть и без NaN при нулевых rect', () => {
   dom.window.close();
 });
 
-test('маркеры стрелок: разрешение — зелёный, запрет — красный', () => {
+test('маркеры стрелок: разрешение — зелёный, запрет — красный (цвет из CSS-переменных темы)', () => {
   const { dom, d } = setup();
   const ok = d.querySelector('#arrows marker#arrow-head path');
   const deny = d.querySelector('#arrows marker#arrow-head-deny path');
   assert.ok(ok && deny, 'оба маркера существуют');
-  assert.equal(ok.getAttribute('fill'), '#0f9960');
-  assert.equal(deny.getAttribute('fill'), '#da1e28');
+  assert.equal(ok.getAttribute('fill'), null, 'fill не захардкожен в атрибуте — цвет приходит из CSS');
+  assert.ok(ok.classList.contains('arrow-head-ok'), 'класс ok-маркера');
+  assert.ok(deny.classList.contains('arrow-head-deny'), 'класс deny-маркера');
+  const css = d.querySelector('style').textContent;
+  assert.match(css, /#arrows \.arrow-head-ok\s*\{\s*fill:\s*var\(--ok\)/, 'наконечник ok — цвет --ok темы');
+  assert.match(css, /#arrows \.arrow-head-deny\s*\{\s*fill:\s*var\(--err\)/, 'наконечник deny — цвет --err темы');
   dom.window.close();
 });
 
@@ -273,8 +277,8 @@ test('замок: центр на границе pod, обводки нет, ц�
   assert.match(css, /\.lock-btn\s*\{[^}]*border:\s*none/, 'обводка убрана');
   assert.match(css, /\.lock-btn\[data-dir="ingress"\]\s*\{\s*left:\s*-16px/, 'замок ingress: центр на левой границе pod');
   assert.match(css, /\.lock-btn\[data-dir="egress"\]\s*\{\s*right:\s*-16px/, 'замок egress: центр на правой границе pod');
-  assert.match(css, /\.lock-btn\.lock-open\s*\{[^}]*background:\s*#0f9960/, 'открыт — зелёная заливка');
-  assert.match(css, /\.lock-btn\.lock-closed\s*\{[^}]*background:\s*#da1e28/, 'закрыт — красная заливка');
+  assert.match(css, /\.lock-btn\.lock-open\s*\{[^}]*background:\s*var\(--ok\)/, 'открыт — зелёная заливка (цвет темы)');
+  assert.match(css, /\.lock-btn\.lock-closed\s*\{[^}]*background:\s*var\(--err\)/, 'закрыт — красная заливка (цвет темы)');
   assert.match(css, /\.lock-btn\.lock-open\s*\{[^}]*color:\s*#fff/, 'значок открытого замка белый');
   assert.match(css, /\.lock-btn\.lock-closed\s*\{[^}]*color:\s*#fff/, 'значок закрытого замка белый');
   dom.window.close();
@@ -291,7 +295,7 @@ test('целевой блок: apiVersion сверху серым, строка 
   assert.ok(rows[0].classList.contains('pod-apirow'), 'первая строка — серая apiVersion');
   assert.equal(d.querySelector('#pod-apiversion').textContent, 'networking.k8s.io/v1');
   const css = d.querySelector('style').textContent;
-  assert.match(css, /\.pod-apirow\s*\{[^}]*color:\s*#8d8d8d/, 'строка apiVersion серая #8d8d8d');
+  assert.match(css, /\.pod-apirow\s*\{[^}]*color:\s*var\(--text-3\)/, 'строка apiVersion приглушённая (--text-3)');
   // вторая строка: значения через слэш
   const nameRow = rows[1];
   assert.equal(nameRow.textContent.replace(/\s+/g, ' ').trim(), 'your-namespace / untitled-policy');
@@ -378,12 +382,12 @@ test('чипы: текст одного размера с дефолтными �
   assert.ok(fsChip, 'у чипа задан font-size');
   assert.ok(fsDef, 'у дефолтного таргета задан font-size');
   assert.equal(fsChip[1], fsDef[1], 'размер текста одинаковый');
-  assert.match(chip, /background:\s*#f4f4f4/, 'фон чипа — серый, как у дефолтных таргетов');
-  assert.match(def, /background:\s*#f4f4f4/);
+  assert.match(chip, /background:\s*var\(--inset\)/, 'фон чипа — серый, как у дефолтных таргетов');
+  assert.match(def, /background:\s*var\(--inset\)/);
   const bdChip = chip.match(/border:\s*([^;}]+)/)[1].trim();
   const bdDef = def.match(/border:\s*([^;}]+)/)[1].trim();
   assert.notEqual(bdChip, bdDef, 'обводка чипа отличается от обводки дефолтных таргетов');
-  assert.match(bdChip, /#0f9960/, 'обводка чипа зелёная — чипы разрешающие');
+  assert.match(bdChip, /var\(--ok\)/, 'обводка чипа зелёная (--ok темы) — чипы разрешающие');
   dom.window.close();
 });
 
