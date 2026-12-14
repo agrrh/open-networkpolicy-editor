@@ -323,6 +323,14 @@ test('pod selector: разделитель «Pod selector» и блоки-лей
   ] } } }).policy);
   assert.deepEqual([...d.querySelectorAll('#pod-labels .pod-label')].map(e => e.textContent),
     ['tier In web,api', 'debug Exists']);
+  // лейблы складываются по вертикали: каждый лейбл/выражение — отдельная строка
+  const css = d.querySelector('style').textContent;
+  const labelsCss = css.match(/\.pod-labels\s*\{[^}]*\}/)[0];
+  assert.match(labelsCss, /flex-direction:\s*column/, 'каждый лейбл/выражение — отдельная строка');
+  // смешанный случай: matchLabels + matchExpressions — каждый в своём блоке
+  NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { podSelector: { matchLabels: { app: 'web', tier: 'frontend' }, matchExpressions: [{ key: 'env', operator: 'In', values: ['prod'] }] } } }).policy);
+  assert.deepEqual([...d.querySelectorAll('#pod-labels .pod-label')].map(e => e.textContent),
+    ['app=web', 'tier=frontend', 'env In prod']);
   dom.window.close();
 });
 
@@ -361,9 +369,9 @@ test('чипы правил: селектор и порты отдельными
   assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-label').textContent, 'role=frontend');
   // у дефолтных таргетов пиллов нет
   assert.equal(d.querySelector('.default-target .chip-ports'), null);
-  // правило без портов — без пилла
+  // правило без портов — пилл «0/any» (все порты, любой протокол)
   NPE.setState(NPE.normalizePolicy({ metadata: { name: 't' }, spec: { policyTypes: ['Ingress'], ingress: [{ from: [{ podSelector: {} }] }] } }).policy);
-  assert.equal(d.querySelector('.slice-card[data-dir="ingress"][data-zone="sameNs"] .chip-ports'), null, 'без портов — без пилла');
+  assert.equal(pill('.slice-card[data-dir="ingress"][data-zone="sameNs"]'), '0/any', 'без портов — пилл 0/any');
   dom.window.close();
 });
 
